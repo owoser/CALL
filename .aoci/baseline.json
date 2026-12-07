@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-10T05:51:09Z",
-  "updated_at": "2026-12-07T08:37:49Z",
+  "updated_at": "2026-12-07T08:45:30Z",
   "files": {
     ".gitattributes": {
       "role": "index",
@@ -65,15 +65,15 @@
     },
     "README.md": {
       "role": "index",
-      "sha256": "15640ded9215538ce0672d76c25726f79a451a5c2bddc5dd2ed82f171c2e7cf5",
-      "size": 12727,
-      "normalized_sha256": "15640ded9215538ce0672d76c25726f79a451a5c2bddc5dd2ed82f171c2e7cf5"
+      "sha256": "4b69fd03a1350b8d5811cf0a1ecbe03c6d5a6c263665ebf9916fcf2fa58a9781",
+      "size": 13219,
+      "normalized_sha256": "4b69fd03a1350b8d5811cf0a1ecbe03c6d5a6c263665ebf9916fcf2fa58a9781"
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "d56e619390f1bb729d0f7cf97bba3418780a160d530dd0c03edb8290beef5f98",
-      "size": 71431,
-      "normalized_sha256": "d56e619390f1bb729d0f7cf97bba3418780a160d530dd0c03edb8290beef5f98"
+      "sha256": "05c5bc60be3cbacd206bc0082760dbc09bc993067d152218c9818104de7f01a4",
+      "size": 71780,
+      "normalized_sha256": "05c5bc60be3cbacd206bc0082760dbc09bc993067d152218c9818104de7f01a4"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -1245,9 +1245,9 @@
     },
     "docs/_coverpage.md": {
       "role": "index",
-      "sha256": "21c707e39d79ece98c06bf31c62ddee46fe9127e70a1a20af79ec81d33785bf9",
+      "sha256": "1fadac5cb830f50ffe87963f0a0866d10f0cdaa4863a7ed0cbb9f79e071ff7f0",
       "size": 398,
-      "normalized_sha256": "21c707e39d79ece98c06bf31c62ddee46fe9127e70a1a20af79ec81d33785bf9"
+      "normalized_sha256": "1fadac5cb830f50ffe87963f0a0866d10f0cdaa4863a7ed0cbb9f79e071ff7f0"
     },
     "docs/_navbar.md": {
       "role": "index",
@@ -1257,9 +1257,9 @@
     },
     "docs/_sidebar.md": {
       "role": "index",
-      "sha256": "e5d3076aa5ab369f93ae9129ed5d240958b110a4e11ddb69c07af689285022a4",
-      "size": 1055,
-      "normalized_sha256": "e5d3076aa5ab369f93ae9129ed5d240958b110a4e11ddb69c07af689285022a4"
+      "sha256": "5d6be9ea31e186062dd42ba1f6fe8ab1dd0f235679a5ef2f579f329fe6cd1ebf",
+      "size": 1110,
+      "normalized_sha256": "5d6be9ea31e186062dd42ba1f6fe8ab1dd0f235679a5ef2f579f329fe6cd1ebf"
     },
     "docs/dev/architecture.md": {
       "role": "index",
@@ -1368,9 +1368,9 @@
     },
     "docs/other/question.md": {
       "role": "index",
-      "sha256": "cbb6af3ea5d6cbda9b4c190dda363766a27dfebab974249d845a2d996a90e611",
-      "size": 4860,
-      "normalized_sha256": "cbb6af3ea5d6cbda9b4c190dda363766a27dfebab974249d845a2d996a90e611"
+      "sha256": "4c8e23d8e208de5477b6e6912de06bfecc6e63028e98dc38fed93a443b23c56c",
+      "size": 6705,
+      "normalized_sha256": "4c8e23d8e208de5477b6e6912de06bfecc6e63028e98dc38fed93a443b23c56c"
     },
     "docs/other/update.md": {
       "role": "index",
@@ -1380,9 +1380,9 @@
     },
     "docs/user/config.md": {
       "role": "index",
-      "sha256": "c2dfc97067a254d0e1701568783c01c9a7ca4d9da88d3304297835fb7cd64768",
-      "size": 15057,
-      "normalized_sha256": "c2dfc97067a254d0e1701568783c01c9a7ca4d9da88d3304297835fb7cd64768"
+      "sha256": "b5d547a1427e00fd0c6845946f7b27aa677085f61905cc9c6d36afc0b6e8d9e6",
+      "size": 15117,
+      "normalized_sha256": "b5d547a1427e00fd0c6845946f7b27aa677085f61905cc9c6d36afc0b6e8d9e6"
     },
     "docs/user/format.md": {
       "role": "index",
@@ -1422,15 +1422,15 @@
     },
     "docs/user/function/other.md": {
       "role": "index",
-      "sha256": "0a2fb75c2f44827688e490e88d16f328ef98dac87bee92663d4093fc725b5df7",
-      "size": 3517,
-      "normalized_sha256": "bf590ed926589b95eb9cf7b58e240ff7d7e108c4650920fd4e8b9114256f37ad"
+      "sha256": "504c03e8d190151f474624565fbd0852ef75e1dca233c414bf5f60a518922946",
+      "size": 4538,
+      "normalized_sha256": "b0140d924403187934db29df5d3972d4bf12d7effb943bb710b78b208999eb26"
     },
     "docs/user/function/setting.md": {
       "role": "index",
-      "sha256": "81219c33a90374f90a97c3b798630ec13a0491204953c4c7c1a33b5cd1ef0bae",
-      "size": 2197,
-      "normalized_sha256": "0473658979d59e2a662642a81ea23d7d2554df1887b2007e7d54cc37c8647ab1"
+      "sha256": "129010374b48285bf5ea9de7a9495bddaf93f5bcbdb3f00c35239589e8269fd8",
+      "size": 2574,
+      "normalized_sha256": "bf77c3e9204b568199fb4d99c27d55ca9503a1ba395ca625342319d960cc4cf2"
     },
     "docs/user/function/shape.md": {
       "role": "index",
@@ -1440,15 +1440,15 @@
     },
     "docs/user/install.md": {
       "role": "index",
-      "sha256": "98967f707305079c64427a0d778064e5c4674ad9251be2e06ea21ef72a533141",
-      "size": 6983,
-      "normalized_sha256": "98967f707305079c64427a0d778064e5c4674ad9251be2e06ea21ef72a533141"
+      "sha256": "6b331083652a84b9da2136efccb9c5c3e9a5e09f305c9da7f8d78f2ac00ba1ca",
+      "size": 7376,
+      "normalized_sha256": "6b331083652a84b9da2136efccb9c5c3e9a5e09f305c9da7f8d78f2ac00ba1ca"
     },
     "docs/user/introduction.md": {
       "role": "index",
-      "sha256": "a29b1e665cd7be662c76119fb30a24104eb4a75f28cfa4217531703b1c6d34c9",
-      "size": 2249,
-      "normalized_sha256": "a29b1e665cd7be662c76119fb30a24104eb4a75f28cfa4217531703b1c6d34c9"
+      "sha256": "ebe13f0fdb341ae14ce63673c054acdfd666748101f68abd3c8e1501da0aa83b",
+      "size": 2704,
+      "normalized_sha256": "ebe13f0fdb341ae14ce63673c054acdfd666748101f68abd3c8e1501da0aa83b"
     },
     "docs/user/known-limitations.md": {
       "role": "index",
@@ -1464,9 +1464,9 @@
     },
     "docs/user/tools.md": {
       "role": "index",
-      "sha256": "f229507a3130292d6e5a69c418cddbdaefc5331f3844c56034ae748dba293df0",
-      "size": 20020,
-      "normalized_sha256": "f229507a3130292d6e5a69c418cddbdaefc5331f3844c56034ae748dba293df0"
+      "sha256": "5c40a14723c39826e05aca5d45c9d112d286e07be686fa4fed3084972d12022b",
+      "size": 20524,
+      "normalized_sha256": "5c40a14723c39826e05aca5d45c9d112d286e07be686fa4fed3084972d12022b"
     },
     "docs/vendor/copy-code.min.js": {
       "role": "observe",
