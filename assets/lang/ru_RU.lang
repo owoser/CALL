@@ -570,6 +570,7 @@ dynamic.SettingForm.otherSettingForm.s37=(MT)Включить режим выб�
 dynamic.SettingForm.otherSettingForm.s38=(MT)Заполняющий квадрат и замененный квадрат не могут совпадать
 dynamic.SettingForm.otherSettingForm.s39=(MT)Обновление блока после каждой операции
 dynamic.SettingForm.otherSettingForm.pasteWithoutPreview=Вставка без предпросмотра
+dynamic.SettingForm.otherSettingForm.skipAirOnPaste=Пропускать воздух при вставке (не ломает ландшафт и быстрее)
 dynamic.SettingForm.sendForm.s39=(MT)Настройки
 dynamic.SettingForm.sendForm.s40=(MT)Вернуться на предыдущий уровень
 dynamic.SettingForm.sendForm.s41=(MT)Настройка сочетания клавиш

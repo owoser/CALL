@@ -120,8 +120,17 @@ export interface SgpkSummary {
     totalSize: [number, number, number];
 }
 
+export type SgpkEncodeProfile = "fast" | "balanced" | "compact";
+
 export interface SgpkWriteOptions {
     packTarget?: number;
+    /**
+     * Encoding speed/size trade-off:
+     *  - "fast": zlib level 1, O(1) chunk mode pick, skips trial flat compression (for copy/undo/redo)
+     *  - "balanced" (default): zlib level 6, full chunk mode search + empty-chunk omission (for save/export)
+     *  - "compact": zlib level 9, maximum compression
+     */
+    profile?: SgpkEncodeProfile;
 }
 
 // ------------------------------------------------------------------ CRC32 & FNV
@@ -379,7 +388,7 @@ export function isSgpk(buf: Buffer | Uint8Array): boolean {
 
 // ------------------------------------------------------------------ chunk codec
 
-function encodeChunk(ids: Uint32Array, dx: number, dy: number, dz: number, globalCount: number): Buffer {
+function encodeChunk(ids: Uint32Array, dx: number, dy: number, dz: number, globalCount: number, fast = false): Buffer {
     const withDims = (mode: number, cap = 64): ByteWriter => {
         const w = new ByteWriter(cap);
         w.u8(mode);
@@ -433,6 +442,19 @@ function encodeChunk(ids: Uint32Array, dx: number, dy: number, dz: number, globa
         return w;
     };
 
+    if (fast && nonDefault > 0 && nonDefault <= 64) {
+        const w = withDims(MODE_SPARSE, 6 + nonDefault * 4);
+        w.u16(nonDefault);
+        for (let i = 0; i < ids.length; i++) {
+            const g = ids[i];
+            if (g !== 0) {
+                w.varint(i);
+                w.varint(g);
+            }
+        }
+        return w.finish();
+    }
+
     // Mode 1: local palette bitpack (baseline)
     let best: Buffer;
     {
@@ -442,6 +464,7 @@ function encodeChunk(ids: Uint32Array, dx: number, dy: number, dz: number, globa
         w.packBits(localIds, bits);
         best = w.finish();
     }
+    if (fast) return best;
 
     // Mode 2: linear RLE
     if (transitions < ids.length / 2) {
@@ -516,6 +539,33 @@ function encodeFlat(grid: Int32Array | number[], paletteCount: number): Buffer {
     }
     w.packBits(ids, bits);
     return w.finish();
+}
+
+export type DecodedChunkFast =
+    | { uniform: true; uniformId: number; dx: number; dy: number; dz: number }
+    | { uniform: false; ids: Uint32Array; dx: number; dy: number; dz: number };
+
+function decodeChunkFastAt(pack: Buffer, offset: number): DecodedChunkFast {
+    let pos = offset;
+    if (pos >= pack.length) throw new Error("SGPK chunk offset out of range");
+    if (pack[pos] === MODE_DEDUP_REF) {
+        const c = new ByteCursor(pack, pos + 1);
+        pos = c.varint();
+        if (pos >= pack.length) throw new Error("SGPK dedup reference out of range");
+    }
+    const c = new ByteCursor(pack, pos);
+    const mode = c.u8();
+    const dx = c.u8();
+    const dy = c.u8();
+    const dz = c.u8();
+    if (dx === 0 || dy === 0 || dz === 0 || dx > 16 || dy > 16 || dz > 16) {
+        throw new Error("SGPK invalid chunk dims: " + dx + "x" + dy + "x" + dz);
+    }
+    if (mode === MODE_UNIFORM) {
+        return { uniform: true, uniformId: c.u32(), dx, dy, dz };
+    }
+    const full = decodeChunkAt(pack, pos);
+    return { uniform: false, ids: full.ids, dx: full.dx, dy: full.dy, dz: full.dz };
 }
 
 function decodeChunkAt(pack: Buffer, offset: number): { ids: Uint32Array; dx: number; dy: number; dz: number } {
@@ -721,6 +771,9 @@ export function encodeSgpk(structures: SgpkStructureInput[], options: SgpkWriteO
     if (structures.length === 0) throw new Error("SGPK: no structures to encode");
     const packTarget = options.packTarget ?? DEFAULT_PACK_TARGET;
     if (packTarget <= 0) throw new Error("SGPK: packTarget must be positive");
+    const profile: SgpkEncodeProfile = options.profile ?? "balanced";
+    const fast = profile === "fast";
+    const zlibLevel = profile === "fast" ? 1 : profile === "compact" ? 9 : 6;
 
     const packs: Buffer[] = [];
     let currentPackChunks: Buffer[] = [];
@@ -778,7 +831,7 @@ export function encodeSgpk(structures: SgpkStructureInput[], options: SgpkWriteO
     interface EncodedStruct {
         flags: number;
         flat?: [number, number];
-        chunks: Array<[number, number]>;
+        chunks: Array<{ bitIndex: number; ref: [number, number] }>;
         nonDefault: number;
     }
     const outputs: EncodedStruct[] = [];
@@ -809,13 +862,13 @@ export function encodeSgpk(structures: SgpkStructureInput[], options: SgpkWriteO
         const padded = chunkCount * CHUNK_CELLS;
 
         const smallPalette = s.palette.length <= 1024;
-        const preferFlatOnly = smallPalette && padded > vol * 2 && vol > FLAT_TRY_LIMIT;
+        const preferFlatOnly = !fast && nonDefault > 0 && smallPalette && padded > vol * 2 && vol > FLAT_TRY_LIMIT;
         const computeChunks = !preferFlatOnly;
 
-        const chunkBodies: Buffer[] = [];
+        const chunkBodies: Array<{ bitIndex: number; body: Buffer }> = [];
         let flatBody: Buffer | null = null;
 
-        if (computeChunks) {
+        if (computeChunks && nonDefault > 0) {
             const sySz = sy * sz;
             for (let cy = cy0; cy <= cy1; cy++) {
                 const baseY = cy * CHUNK_SIZE - s.min[1];
@@ -823,12 +876,14 @@ export function encodeSgpk(structures: SgpkStructureInput[], options: SgpkWriteO
                 const ye = Math.min(CHUNK_SIZE, sy - baseY);
                 if (ys >= ye) continue;
                 const dy = ye - ys;
+                const cyBit = (cy - cy0) * gz;
                 for (let cz = cz0; cz <= cz1; cz++) {
                     const baseZ = cz * CHUNK_SIZE - s.min[2];
                     const zs = Math.max(0, -baseZ);
                     const ze = Math.min(CHUNK_SIZE, sz - baseZ);
                     if (zs >= ze) continue;
                     const dz = ze - zs;
+                    const czBit = (cyBit + (cz - cz0)) * gx;
                     for (let cx = cx0; cx <= cx1; cx++) {
                         const baseX = cx * CHUNK_SIZE - s.min[0];
                         const xs = Math.max(0, -baseX);
@@ -837,6 +892,7 @@ export function encodeSgpk(structures: SgpkStructureInput[], options: SgpkWriteO
                         const dx = xe - xs;
                         const ids = new Uint32Array(dx * dy * dz);
                         let cell = 0;
+                        let anyNonZero = false;
                         for (let y = ys; y < ye; y++) {
                             const wy = baseY + y;
                             const wyOff = wy * sz;
@@ -845,11 +901,18 @@ export function encodeSgpk(structures: SgpkStructureInput[], options: SgpkWriteO
                                 for (let x = xs; x < xe; x++) {
                                     const wx = baseX + x;
                                     const v = s.grid[wx * sySz + wyOff + wz];
-                                    ids[cell++] = v < 0 ? 0 : v >>> 0;
+                                    const u = v < 0 ? 0 : v >>> 0;
+                                    if (u !== 0) anyNonZero = true;
+                                    ids[cell++] = u;
                                 }
                             }
                         }
-                        chunkBodies.push(encodeChunk(ids, dx, dy, dz, s.palette.length));
+                        // SGPK v1.1: omit all-air chunks from both packs and manifest bitmap!
+                        if (!anyNonZero) continue;
+                        chunkBodies.push({
+                            bitIndex: czBit + (cx - cx0),
+                            body: encodeChunk(ids, dx, dy, dz, s.palette.length, fast),
+                        });
                     }
                 }
             }
@@ -859,8 +922,9 @@ export function encodeSgpk(structures: SgpkStructureInput[], options: SgpkWriteO
         if (preferFlatOnly) {
             flatBody = encodeFlat(s.grid, s.palette.length);
             useFlat = true;
-        } else if (smallPalette) {
-            const chunkCompressed = estimateCompressedSize(chunkBodies);
+        } else if (!fast && nonDefault > 0 && smallPalette && chunkBodies.length > 0) {
+            const rawChunkBufs = chunkBodies.map((e) => e.body);
+            const chunkCompressed = estimateCompressedSize(rawChunkBufs);
             const bits = ceilLog2(s.palette.length);
             const flatRawEstimate = 2 + Math.ceil((vol * bits) / 8);
             const tryFlat = vol <= FLAT_TRY_LIMIT || flatRawEstimate <= chunkCompressed * 4;
@@ -873,8 +937,10 @@ export function encodeSgpk(structures: SgpkStructureInput[], options: SgpkWriteO
         if (useFlat && flatBody != null) {
             outputs.push({ flags: 1, flat: emitBody(flatBody), chunks: [], nonDefault });
         } else {
-            const refs: Array<[number, number]> = [];
-            for (const body of chunkBodies) refs.push(emitBody(body));
+            const refs: Array<{ bitIndex: number; ref: [number, number] }> = [];
+            for (const entry of chunkBodies) {
+                refs.push({ bitIndex: entry.bitIndex, ref: emitBody(entry.body) });
+            }
             outputs.push({ flags: 0, chunks: refs, nonDefault });
         }
     }
@@ -913,13 +979,14 @@ export function encodeSgpk(structures: SgpkStructureInput[], options: SgpkWriteO
         const gy = cy1 - cy0 + 1;
         const gz = cz1 - cz0 + 1;
         const bitmap = Buffer.alloc(Math.ceil((gx * gy * gz) / 8));
-        for (let b = 0; b < out.chunks.length; b++) {
-            bitmap[b >> 3] |= 1 << (b & 7);
+        for (const ch of out.chunks) {
+            bitmap[ch.bitIndex >> 3] |= 1 << (ch.bitIndex & 7);
         }
         mw.bytes(bitmap);
         let prevPack = 0;
         let prevOff = 0;
-        for (const [packId, offset] of out.chunks) {
+        for (const ch of out.chunks) {
+            const [packId, offset] = ch.ref;
             if (packId === prevPack) {
                 mw.varint(0);
                 mw.varint(offset - prevOff);
@@ -972,7 +1039,7 @@ export function encodeSgpk(structures: SgpkStructureInput[], options: SgpkWriteO
     const deflateSection = (type: number, raw: Buffer): SectionBlob => ({
         type,
         rawSize: raw.length,
-        stored: zlib.deflateRawSync(raw, { level: 9 }),
+        stored: zlib.deflateRawSync(raw, { level: zlibLevel }),
     });
 
     const sections: SectionBlob[] = [
@@ -1302,6 +1369,328 @@ export function openSgpk(buf: Buffer): SgpkReader {
     };
 }
 
+export interface SgpkStreamChunk {
+    cx: number;
+    cy: number;
+    cz: number;
+    /** Local structure-relative origin [0..size-1]. */
+    x0: number;
+    y0: number;
+    z0: number;
+    dx: number;
+    dy: number;
+    dz: number;
+    uniform: boolean;
+    /** Valid when uniform === true. */
+    uniformId: number;
+    /** Valid when uniform === false; YZX order ((y*dz + z)*dx + x). */
+    ids?: Uint32Array;
+}
+
+export interface SgpkEmptyChunk {
+    cx: number;
+    cy: number;
+    cz: number;
+    x0: number;
+    y0: number;
+    z0: number;
+    dx: number;
+    dy: number;
+    dz: number;
+}
+
+export interface SgpkStreamReader {
+    major: number;
+    minor: number;
+    packCount: number;
+    structures: SgpkStructureRecord[];
+    /** Inflate and CRC-verify a single Pack section on demand. */
+    readPack(packId: number): Buffer;
+    /**
+     * Stream one structure Pack-by-Pack and Chunk-by-Chunk (16x16x16), never holding more than
+     * one inflated Pack in memory at a time. Also reports omitted all-air chunks via onEmptyChunk.
+     */
+    streamStructure(
+        index: number,
+        handler: {
+            onChunk: (chunk: SgpkStreamChunk) => void | Promise<void>;
+            onEmptyChunk?: (chunk: SgpkEmptyChunk) => void | Promise<void>;
+        }
+    ): Promise<void>;
+}
+
+/**
+ * Lazy-pack streaming SGPK reader: validates header and inflates ONLY Manifest, Palette, Liquid,
+ * and BlockEntity upfront. Pack sections stay compressed until streamed one by one.
+ */
+export function openSgpkStreaming(buf: Buffer): SgpkStreamReader {
+    if (buf.length < HEADER_SIZE) throw new Error("SGPK truncated header");
+    if (!buf.subarray(0, 4).equals(MAGIC)) throw new Error("not an SGPK file (invalid magic)");
+    const c = new ByteCursor(buf, 4);
+    const major = c.u16();
+    const minor = c.u16();
+    const headerSize = c.u32();
+    c.u32(); // flags
+    const fileSize = c.u64();
+    const sectionCount = c.u32();
+    c.u32(); // reserved
+    c.u64(); // manifestOffset
+    c.u64(); // manifestStoredSize
+    const headerCrc = c.u32();
+
+    if (major !== VERSION_MAJOR) throw new Error("unsupported SGPK major version: " + major);
+    if (headerSize !== HEADER_SIZE) throw new Error("unexpected SGPK header size: " + headerSize);
+    if (fileSize !== buf.length) throw new Error("SGPK truncated: expected " + fileSize + " bytes, got " + buf.length);
+    const headCopy = Buffer.from(buf.subarray(0, 60));
+    headCopy.writeUInt32LE(0, 48);
+    if (crc32(headCopy) !== headerCrc) throw new Error("SGPK header CRC32 mismatch");
+
+    let manifest: Buffer | null = null;
+    let palette: Buffer | undefined;
+    let liquid: Buffer | undefined;
+    let blockEntity: Buffer | undefined;
+    const packMeta: Array<{ offset: number; storedSize: number; rawSize: number; checksum: number }> = [];
+
+    for (let i = 0; i < sectionCount; i++) {
+        const sc = new ByteCursor(buf, HEADER_SIZE + i * SECTION_ENTRY_SIZE);
+        const type = sc.u32();
+        sc.u32(); // flags
+        const offset = sc.u64();
+        const storedSize = sc.u64();
+        const rawSize = sc.u64();
+        const checksum = sc.u32();
+        if (offset + storedSize > buf.length) throw new Error("SGPK section " + i + " out of bounds");
+        if (type === SECTION_PACK) {
+            packMeta.push({ offset, storedSize, rawSize, checksum });
+            continue;
+        }
+        const blob = buf.subarray(offset, offset + storedSize);
+        if (crc32(blob) !== checksum) throw new Error("SGPK section " + i + " (type " + type + ") CRC32 mismatch");
+        const decoded = zlib.inflateRawSync(blob);
+        if (decoded.length !== rawSize) throw new Error("SGPK section " + i + " decompressed size mismatch");
+        if (type === SECTION_MANIFEST) manifest = decoded;
+        else if (type === SECTION_PALETTE) palette = decoded;
+        else if (type === SECTION_LIQUID) liquid = decoded;
+        else if (type === SECTION_BLOCK_ENTITY) blockEntity = decoded;
+    }
+
+    if (manifest == null) throw new Error("SGPK missing manifest section");
+    if (palette == null) throw new Error("SGPK missing palette section");
+    const manifestStructs = parseManifestBuf(manifest);
+    const palettes = parsePaletteBuf(palette);
+    if (palettes.length !== manifestStructs.length) {
+        throw new Error("SGPK palette/manifest structure count mismatch");
+    }
+    const structures: SgpkStructureRecord[] = manifestStructs.map((m, i) => ({
+        ...m,
+        palette: palettes[i],
+        liquids: [],
+        blockEntities: [],
+    }));
+    if (liquid != null) {
+        const lc = new ByteCursor(liquid);
+        for (const st of structures) {
+            const count = lc.u32();
+            const vol = st.size[0] * st.size[1] * st.size[2];
+            for (let i = 0; i < count; i++) {
+                const cell = lc.varint();
+                const paletteId = lc.varint();
+                if (cell >= vol || paletteId >= st.palette.length) throw new Error("SGPK liquid index out of range");
+                st.liquids.push({ cell, paletteId });
+            }
+        }
+        if (lc.remaining() !== 0) throw new Error("SGPK liquid trailing bytes");
+    }
+    if (blockEntity != null) {
+        const bc = new ByteCursor(blockEntity);
+        for (const st of structures) {
+            const count = bc.u32();
+            const vol = st.size[0] * st.size[1] * st.size[2];
+            for (let i = 0; i < count; i++) {
+                const cell = bc.varint();
+                const length = bc.varint();
+                const nbt = Buffer.from(bc.slice(length));
+                if (cell >= vol) throw new Error("SGPK block entity cell out of range");
+                st.blockEntities.push({ cell, nbt });
+            }
+        }
+        if (bc.remaining() !== 0) throw new Error("SGPK block entity trailing bytes");
+    }
+
+    const readPack = (packId: number): Buffer => {
+        const meta = packMeta[packId];
+        if (meta == null) throw new Error("SGPK missing pack " + packId);
+        const blob = buf.subarray(meta.offset, meta.offset + meta.storedSize);
+        if (crc32(blob) !== meta.checksum) throw new Error("SGPK pack " + packId + " CRC32 mismatch");
+        const decoded = zlib.inflateRawSync(blob);
+        if (decoded.length !== meta.rawSize) throw new Error("SGPK pack " + packId + " decompressed size mismatch");
+        return decoded;
+    };
+
+    const streamStructure = async (
+        index: number,
+        handler: {
+            onChunk: (chunk: SgpkStreamChunk) => void | Promise<void>;
+            onEmptyChunk?: (chunk: SgpkEmptyChunk) => void | Promise<void>;
+        }
+    ): Promise<void> => {
+        const st = structures[index];
+        if (st == null) throw new Error("SGPK structure index out of range: " + index);
+        const [sx, sy, sz] = st.size;
+        const cx0 = floorDiv16(st.min[0]);
+        const cy0 = floorDiv16(st.min[1]);
+        const cz0 = floorDiv16(st.min[2]);
+        const cx1 = floorDiv16(st.min[0] + sx - 1);
+        const cy1 = floorDiv16(st.min[1] + sy - 1);
+        const cz1 = floorDiv16(st.min[2] + sz - 1);
+
+        if ((st.flags & 1) !== 0 && st.flat != null) {
+            const pack = readPack(st.flat[0]);
+            const grid = decodeFlatAt(pack, st.flat[1], sx * sy * sz);
+            const sySz = sy * sz;
+            for (let cy = cy0; cy <= cy1; cy++) {
+                const baseY = cy * CHUNK_SIZE - st.min[1];
+                const ys = Math.max(0, -baseY);
+                const ye = Math.min(CHUNK_SIZE, sy - baseY);
+                if (ys >= ye) continue;
+                const dy = ye - ys;
+                for (let cz = cz0; cz <= cz1; cz++) {
+                    const baseZ = cz * CHUNK_SIZE - st.min[2];
+                    const zs = Math.max(0, -baseZ);
+                    const ze = Math.min(CHUNK_SIZE, sz - baseZ);
+                    if (zs >= ze) continue;
+                    const dz = ze - zs;
+                    for (let cx = cx0; cx <= cx1; cx++) {
+                        const baseX = cx * CHUNK_SIZE - st.min[0];
+                        const xs = Math.max(0, -baseX);
+                        const xe = Math.min(CHUNK_SIZE, sx - baseX);
+                        if (xs >= xe) continue;
+                        const dx = xe - xs;
+                        const ids = new Uint32Array(dx * dy * dz);
+                        let cell = 0;
+                        let uniform = true;
+                        let first = -1;
+                        for (let y = ys; y < ye; y++) {
+                            const wyOff = (baseY + y) * sz;
+                            for (let z = zs; z < ze; z++) {
+                                const wz = baseZ + z;
+                                for (let x = xs; x < xe; x++) {
+                                    const raw = grid[(baseX + x) * sySz + wyOff + wz];
+                                    const v = raw < 0 ? 0 : raw >>> 0;
+                                    if (first < 0) first = v;
+                                    else if (v !== first) uniform = false;
+                                    ids[cell++] = v;
+                                }
+                            }
+                        }
+                        if (uniform && first === 0) {
+                            if (handler.onEmptyChunk != null) {
+                                await handler.onEmptyChunk({
+                                    cx, cy, cz, x0: baseX + xs, y0: baseY + ys, z0: baseZ + zs, dx, dy, dz,
+                                });
+                            }
+                        } else if (uniform) {
+                            await handler.onChunk({
+                                cx, cy, cz, x0: baseX + xs, y0: baseY + ys, z0: baseZ + zs, dx, dy, dz,
+                                uniform: true, uniformId: first,
+                            });
+                        } else {
+                            await handler.onChunk({
+                                cx, cy, cz, x0: baseX + xs, y0: baseY + ys, z0: baseZ + zs, dx, dy, dz,
+                                uniform: false, uniformId: 0, ids,
+                            });
+                        }
+                    }
+                }
+            }
+            return;
+        }
+
+        const presentSet = new Set<string>();
+        const byPack = new Map<number, Array<[number, number, number, number]>>();
+        for (const [cx, cy, cz, packId, offset] of st.chunks) {
+            presentSet.add(cx + "," + cy + "," + cz);
+            let list = byPack.get(packId);
+            if (list == null) {
+                list = [];
+                byPack.set(packId, list);
+            }
+            list.push([cx, cy, cz, offset]);
+        }
+
+        const packIds = Array.from(byPack.keys()).sort((a, b) => a - b);
+        for (const packId of packIds) {
+            const packBuf = readPack(packId);
+            const list = byPack.get(packId)!;
+            for (const [cx, cy, cz, offset] of list) {
+                const decoded = decodeChunkFastAt(packBuf, offset);
+                const baseX = cx * CHUNK_SIZE - st.min[0];
+                const baseY = cy * CHUNK_SIZE - st.min[1];
+                const baseZ = cz * CHUNK_SIZE - st.min[2];
+                const x0 = baseX + Math.max(0, -baseX);
+                const y0 = baseY + Math.max(0, -baseY);
+                const z0 = baseZ + Math.max(0, -baseZ);
+                if (!("ids" in decoded)) {
+                    if (decoded.uniformId === 0) {
+                        if (handler.onEmptyChunk != null) {
+                            await handler.onEmptyChunk({
+                                cx, cy, cz, x0, y0, z0, dx: decoded.dx, dy: decoded.dy, dz: decoded.dz,
+                            });
+                        }
+                    } else {
+                        await handler.onChunk({
+                            cx, cy, cz, x0, y0, z0, dx: decoded.dx, dy: decoded.dy, dz: decoded.dz,
+                            uniform: true, uniformId: decoded.uniformId,
+                        });
+                    }
+                } else {
+                    await handler.onChunk({
+                        cx, cy, cz, x0, y0, z0, dx: decoded.dx, dy: decoded.dy, dz: decoded.dz,
+                        uniform: false, uniformId: 0, ids: decoded.ids,
+                    });
+                }
+            }
+        }
+
+        if (handler.onEmptyChunk != null) {
+            for (let cy = cy0; cy <= cy1; cy++) {
+                const baseY = cy * CHUNK_SIZE - st.min[1];
+                const ys = Math.max(0, -baseY);
+                const ye = Math.min(CHUNK_SIZE, sy - baseY);
+                if (ys >= ye) continue;
+                const dy = ye - ys;
+                for (let cz = cz0; cz <= cz1; cz++) {
+                    const baseZ = cz * CHUNK_SIZE - st.min[2];
+                    const zs = Math.max(0, -baseZ);
+                    const ze = Math.min(CHUNK_SIZE, sz - baseZ);
+                    if (zs >= ze) continue;
+                    const dz = ze - zs;
+                    for (let cx = cx0; cx <= cx1; cx++) {
+                        const baseX = cx * CHUNK_SIZE - st.min[0];
+                        const xs = Math.max(0, -baseX);
+                        const xe = Math.min(CHUNK_SIZE, sx - baseX);
+                        if (xs >= xe) continue;
+                        if (presentSet.has(cx + "," + cy + "," + cz)) continue;
+                        const dx = xe - xs;
+                        await handler.onEmptyChunk({
+                            cx, cy, cz, x0: baseX + xs, y0: baseY + ys, z0: baseZ + zs, dx, dy, dz,
+                        });
+                    }
+                }
+            }
+        }
+    };
+
+    return {
+        major,
+        minor,
+        packCount: packMeta.length,
+        structures,
+        readPack,
+        streamStructure,
+    };
+}
+
 /** Fast metadata-only read (inflates only the manifest section, skips packs). */
 export function readSgpkSummary(buf: Buffer): SgpkSummary {
     const sec = readSections(buf, true);
@@ -1377,7 +1766,7 @@ function layoutEntryToSgpkItem(entry: StructureLayout["palette"][number]): SgpkP
     return { name: entry.name || "minecraft:air", states };
 }
 
-function sgpkItemToLayoutEntry(item: SgpkPaletteItem): StructureLayout["palette"][number] {
+export function sgpkItemToLayoutEntry(item: SgpkPaletteItem): StructureLayout["palette"][number] {
     const states: Record<string, NbtTypedValue> = {};
     for (const st of item.states) {
         states[st.key] = parseStateValue(st.type, st.value);

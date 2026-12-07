@@ -250,6 +250,7 @@ export default class StructureOperation {
         StructureOperation.setDimid({ st: structure }, pos.dimid); // set dimid to structure
         /** Slices that failed to load; the success message must not claim otherwise. */
         let failedSlices = 0;
+        const writeAir = caPlayer.settings?.skipAirOnPaste === false;
         //save dist area
         StructureService.undoSave(caPlayer, undoStructs, () => {
             StructureService.load(
@@ -286,7 +287,11 @@ export default class StructureOperation {
                             targetArea
                         )
                     ), MsgType.RAW);
-                }
+                },
+                null,
+                "inplace",
+                null,
+                writeAir
             ).catch((e) => {
                 tell(online(player.xuid), StrFactory.cmdErr(describeError(e)), MsgType.RAW);
             });
@@ -747,6 +752,7 @@ export default class StructureOperation {
             caPlayer,
             StructureService.getTargetStructs(data.copy, pos),
             () => {
+                const writeAir = caPlayer.settings?.skipAirOnPaste === false;
                 StructureService.paste(caPlayer, pos, data, () => {
                     tell(online(player.xuid), StrFactory.cmdSuccess(
                         Tr._(
@@ -755,7 +761,7 @@ export default class StructureOperation {
                             pos.floor()
                         )
                     ), MsgType.RAW);
-                }).catch((e) => {
+                }, "none", "0_degrees", "inplace", writeAir).catch((e) => {
                     tell(online(player.xuid), StrFactory.cmdErr(describeError(e)), MsgType.RAW);
                 });
             }
@@ -809,7 +815,7 @@ export default class StructureOperation {
                         ),
                         MsgType.RAW
                     );
-                }, mirror, degreesName(degrees), pivot).catch((e) => {
+                }, mirror, degreesName(degrees), pivot, caPlayer.settings?.skipAirOnPaste === false).catch((e) => {
                     tell(online(player.xuid), StrFactory.cmdErr(describeError(e)), MsgType.RAW);
                 });
             }
@@ -888,7 +894,9 @@ export default class StructureOperation {
                     ), MsgType.RAW);
                 },
                 null,
-                pivot
+                pivot,
+                null,
+                caPlayer.settings?.skipAirOnPaste === false
             ).catch((e) => {
                 tell(online(player.xuid), StrFactory.cmdErr(describeError(e)), MsgType.RAW);
             });

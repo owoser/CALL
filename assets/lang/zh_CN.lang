@@ -570,6 +570,7 @@ dynamic.SettingForm.otherSettingForm.s37=启用材质选择器模式
 dynamic.SettingForm.otherSettingForm.s38=填充方块和被替换方块不能相同
 dynamic.SettingForm.otherSettingForm.s39=每次操作完成后刷新区块
 dynamic.SettingForm.otherSettingForm.pasteWithoutPreview=无预览粘贴
+dynamic.SettingForm.otherSettingForm.skipAirOnPaste=忽略空气粘贴（跳过空气，不破坏原地形且粘贴更快）
 dynamic.SettingForm.sendForm.s39=设置
 dynamic.SettingForm.sendForm.s40=返回上一级
 dynamic.SettingForm.sendForm.s41=快捷键设置

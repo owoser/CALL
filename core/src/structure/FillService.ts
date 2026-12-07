@@ -9,6 +9,7 @@ import StrFactory from "../util/StrFactory";
 import BlockType from "../common/BlockType";
 import Tr from "../util/Translator";
 import { logFailure, sleep } from "../util/Safe";
+import { decideTickBudgetMs } from "./FastFillPlan";
 import { fillCommand, runNow } from "../game/Cmd";
 import { classifyCmdError } from "../game/Chunks";
 import { slabHeight } from "../game/SafeArgs";
@@ -67,8 +68,10 @@ export default class FillService {
         overCallback: (outcome: FillOutcome) => void
     ): Promise<void> {
         const fillWaitTime = Number(Config.get(Config.GLOBAL, "fillWaitTime", 0)) || 0;
+        const budgetMs = decideTickBudgetMs(Config.get(Config.GLOBAL, "placeTickBudgetMs", 15));
         const lang = caPlayer.$?.langCode ?? "en_US";
         const outcome = emptyOutcome();
+        let sliceClock = Date.now();
 
         await StructureService.traversal(
             caPlayer,
@@ -92,7 +95,13 @@ export default class FillService {
                             " slab " + area.start.x + "," + y + "," + area.start.z
                             + " -> " + area.end.x + "," + yTop + "," + area.end.z);
                     }
-                    if (fillWaitTime > 0) await sleep(fillWaitTime);
+                    if (fillWaitTime > 0) {
+                        await sleep(fillWaitTime);
+                        sliceClock = Date.now();
+                    } else if (Date.now() - sliceClock >= budgetMs) {
+                        await sleep(0);
+                        sliceClock = Date.now();
+                    }
                 }
                 return true;
             },

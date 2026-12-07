@@ -1,5 +1,5 @@
 {
-  "version": 14,
+  "version": 15,
   "configs": {
     "enable": {
       "type": "boolean"
@@ -50,6 +50,11 @@
     },
     "placeBatchBlocks": {
       "type": "number"
+    },
+    "placeTickBudgetMs": {
+      "type": "number",
+      "min": 5,
+      "max": 45
     },
     "maxRestoreBlocks": {
       "type": "number"
@@ -297,6 +302,9 @@
       "type": "boolean"
     },
     "default.pasteWithoutPreview": {
+      "type": "boolean"
+    },
+    "default.skipAirOnPaste": {
       "type": "boolean"
     },
     "default.texture": {

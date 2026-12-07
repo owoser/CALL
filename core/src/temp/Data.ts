@@ -15,6 +15,7 @@ export interface Settings {
     textureSelectorMode: boolean,
     refreshChunk: boolean,
     pasteWithoutPreview: boolean,
+    skipAirOnPaste: boolean,
     displayPos: any,
     texture: {
         a: {
@@ -49,6 +50,7 @@ export const defaultSettings: Settings = {
     textureSelectorMode: false,
     refreshChunk: false,
     pasteWithoutPreview: false,
+    skipAirOnPaste: true,
     displayPos: null,
     texture: {
         a: null,

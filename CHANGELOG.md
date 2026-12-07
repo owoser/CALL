@@ -11,6 +11,30 @@ is no longer maintained upstream. The 3.0.0 line targets **LeviLamina 26.51.x** 
 See [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) for the platform behaviour these
 fixes are based on.
 
+## [4.2.0]
+
+大幅重构复制、粘贴、加载与 3D 形状生成的落块管线，引入 **SGPK 稀疏流式直写**、**3D 贪心 `/fill` 合批**、**单 tick 耗时预算调度**与默认开启的 **「忽略空气粘贴」**，在稳住 20 TPS 的同时实现超大建筑极速粘贴与撤销。
+
+### SGPK 稀疏编码与流式直写
+
+- **全空气区块位图剔除**：`.sgpk` 编码时自动从 Manifest 位图省略全空气 16×16×16 区块，进一步缩小磁盘体积并跳过无效解码。
+- **编码档位分级（`fast` / `balanced` / `compact`）**：复制剪贴板、撤销/重做等内部临时快照启用 `fast` 档位（zlib level 1 + O(1) 模式选择），显著缩短复制与撤销快照耗时；手动 `/ca save` 保持 `balanced` 档位兼顾压缩率。
+- **按 Pack 懒解压流式直写（`openSgpkStreaming`）**：粘贴与加载单文件 `.sgpk` 改为边解压边逐 16×16×16 区块直写世界，全同色区块（`MODE_UNIFORM`）零展开，不再构造整块巨型旋转数组。
+- **超大型多片结构直通**：`maxRestoreBlocks` 对流式单文件 `.sgpk` 按最大 64×64 分片体积校验，避免数百万格建筑（如 700 万+ 格）被误拦截；超过 4 个未加载分片时改为滚动单个 64×64 `tickingarea` 按需加载租约（切换租约前自动刷写方块实体），不再回退全量内存展开。
+
+### 极速分级落块与 3D 贪心 `/fill` 合批
+
+- 新增纯算法模块 `FastFillPlan`：将无状态同种方块/空气按 3D 贪心算法合并为最大 32,768 格的 C++ `/fill` 矩形批次，3D 形状插件生成（`ShapeService`）同步接入加速。
+- **TargetHint 复用**：`undoSave` 顺手索引目标区域 16³ 子区块空气位图、无状态方块与容器精确坐标，后续粘贴/生成消费一次，实现目标原本全空气区域 O(1) 跳写、仅对已知容器清空防掉落（零多余 `getBlock` 探测）以及无状态一致方块直接跳过。
+- **分级单格写回**：普通无状态方块直走 `mc.setBlock` 跳过回读校验，有状态非载体方块写 `setNbt` 成功即返回，仅方块实体/载体方块保留完整回读校验与二次 NBT 刷写。
+- 实测真机 BDS 1.26.51 放置 `48×20×48`（46,080 格，含箱子与楼梯）：`.sgpk` 体积 768 B，复制 ~122 ms、撤销快照 ~277 ms、粘贴 ~46 ms。
+
+### 单 tick 耗时预算与「忽略空气粘贴」
+
+- 新增配置项 `placeTickBudgetMs`（默认 `15` ms，范围 `5–45`），每 tick 达到耗时预算即自动让出给 BDS，稳 20 TPS；`traversalWaitTime` 与 `fillWaitTime` 默认调整为 `0`（按时间片自动让出，不再固定空等），配置模板升级至 `version: 15`（启动自动平滑迁移并备份旧配置）。
+- 新增个人设置 **「忽略空气粘贴」**（`skipAirOnPaste`，**默认开启 `true`**）：粘贴与加载结构时自动跳过空气方块，不挖空原有地形并配合 SGPK 空区块剔除大幅提速；可在「菜单 → 设置 → 其他设置」表单或 `/ca setting set skipAirOnPaste false` 随时切换（`/ca undo` / `/ca redo` 恒为完整覆盖还原，不受影响）。
+- **粘贴失败感知**：`StructureService.paste` 汇总失败分片并向玩家报错，不再在控制台异常后仍误报粘贴成功。
+
 ## [4.1.0]
 
 新增 **StructGenPack（`.sgpk` v1.1）** 原生结构格式、**已保存/公共结构预览与全魔杖微调**、**粘贴魔杖防误触**开关，并将 **HologramLib** 升级为启动强前置校验。

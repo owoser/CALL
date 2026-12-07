@@ -7,7 +7,7 @@
  * 所有尺寸单位：格；所有时间单位：毫秒（注明“秒”的除外）。
  */
 {
-    "version": 14,
+    "version": 15,
 
     // ===== 基础 ==========================================
     // 总开关；false = 整个插件不工作
@@ -32,14 +32,16 @@
     "maxUndoStep": 5,
     // 一次粘贴最多放置多少方块
     "maxPlaceBlocks": 40000,
-    // 粘贴时每批处理多少方块
+    // 粘贴时每批处理多少方块（上限保护；实际让出优先按 placeTickBudgetMs 耗时预算）
     "placeBatchBlocks": 2000,
+    // 单 tick 最大写入耗时预算（毫秒，5–45；默认 15ms，在稳 20 TPS 的同时最大化写入速度）
+    "placeTickBudgetMs": 15,
     // 一次快照/还原的方块上限
     "maxRestoreBlocks": 2000000,
-    // 遍历时每批之间的等待（毫秒）
-    "traversalWaitTime": 300,
-    // 每条 fill 指令后的等待（毫秒）
-    "fillWaitTime": 40,
+    // 遍历分片之间的额外固定等待（毫秒；0 = 按 placeTickBudgetMs 自动让出，不空等）
+    "traversalWaitTime": 0,
+    // 每条 fill 指令后的额外固定等待（毫秒；0 = 按 placeTickBudgetMs 自动让出，不空等）
+    "fillWaitTime": 0,
     // 区块加载方式：tickingarea
     "chunkLoader": "tickingarea",
     // 等待区块加载的超时（毫秒）
@@ -181,6 +183,8 @@
         "textureSelectorMode": false,
         // 允许未开启预览时直接用粘贴魔杖粘贴（false = 必须先预览，防止误触）
         "pasteWithoutPreview": false,
+        // 粘贴/加载时跳过空气方块（默认开启：不挖空原地形且粘贴更快；撤销/重做不受影响）
+        "skipAirOnPaste": true,
         // 自定义显示坐标，null = 跟随玩家
         "displayPos": null,
         "texture": { "a": null, "b": null },

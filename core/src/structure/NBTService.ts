@@ -7,7 +7,8 @@ import { Pos3 } from "../common/Pos3";
 import { Warn } from "../util/Error";
 import { describeError } from "../util/Safe";
 import { MsgType, online, tell } from "../util/Msg";
-import { placeBytesAsync, placeLayoutAsync } from "./StructurePlacement";
+import { placeBytesAsync, placeLayoutAsync, placeSgpkStreamAsync } from "./StructurePlacement";
+import { TargetHint } from "./FastFillPlan";
 import StructureStore, { StoredFormat, sliceFileName } from "./StructureStore";
 import { StructureLayout, transformLayout } from "../io/NbtCodec";
 
@@ -225,7 +226,8 @@ export default class NBTService {
         saveid: string,
         pos: Pos3,
         mirror: string | number = "none",
-        rotation: number = 0
+        rotation: number = 0,
+        opts?: { writeAir?: boolean; targetHint?: TargetHint }
     ): Promise<number> {
         if (!NBTService.exists(saveid)) NBTService.missing(saveid);
         const bytes = NBTService.readBytes(saveid);
@@ -233,10 +235,34 @@ export default class NBTService {
         return placeBytesAsync(bytes, pos, batch > 0 ? batch : 2000, {
             rotation: typeof rotation === "number" ? rotation : parseFloat(String(rotation)) || 0,
             mirror: String(mirror ?? "none"),
-            // paste / load / undo must reproduce the snapshot cell for cell
-            writeAir: true,
-            // a restore may legitimately be far larger than a generated shape
+            writeAir: opts?.writeAir !== false,
             restore: true,
+            targetHint: opts?.targetHint,
+            onProgress: (done, total, written) => NBTService.reportProgress(caPlayer, done, total, written),
+        });
+    }
+
+    /** Stream an SGPK buffer directly to the world Pack-by-Pack & Chunk-by-Chunk. */
+    public static async loadSgpkStreamAsync(
+        caPlayer: CAPlayer,
+        bytes: Buffer,
+        pos: Pos3,
+        mirror: string | number = "none",
+        rotation: number = 0,
+        opts?: {
+            writeAir?: boolean;
+            targetHint?: TargetHint;
+            ensureAreaLoaded?: (wx0: number, wy0: number, wz0: number, wx1: number, wy1: number, wz1: number) => Promise<boolean>;
+        }
+    ): Promise<number> {
+        const batch = Number(Config_getNum("placeBatchBlocks", 2000));
+        return placeSgpkStreamAsync(bytes, pos, batch > 0 ? batch : 2000, {
+            rotation: typeof rotation === "number" ? rotation : parseFloat(String(rotation)) || 0,
+            mirror: String(mirror ?? "none"),
+            writeAir: opts?.writeAir !== false,
+            restore: true,
+            targetHint: opts?.targetHint,
+            ensureAreaLoaded: opts?.ensureAreaLoaded,
             onProgress: (done, total, written) => NBTService.reportProgress(caPlayer, done, total, written),
         });
     }
@@ -247,7 +273,8 @@ export default class NBTService {
         layout: StructureLayout,
         pos: Pos3,
         mirror: string | number = "none",
-        rotation: number = 0
+        rotation: number = 0,
+        opts?: { writeAir?: boolean; targetHint?: TargetHint }
     ): Promise<number> {
         const batch = Number(Config_getNum("placeBatchBlocks", 2000));
         const rot = typeof rotation === "number" ? rotation : parseFloat(String(rotation)) || 0;
@@ -256,8 +283,9 @@ export default class NBTService {
             ? transformLayout(layout, { mirror: mir, rotation: rot })
             : layout;
         return placeLayoutAsync(prepared, pos, batch > 0 ? batch : 2000, {
-            writeAir: true,
+            writeAir: opts?.writeAir !== false,
             restore: true,
+            targetHint: opts?.targetHint,
             onProgress: (done, total, written) => NBTService.reportProgress(caPlayer, done, total, written),
         });
     }

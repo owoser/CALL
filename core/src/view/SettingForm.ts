@@ -358,6 +358,7 @@ export default class SettingForm extends Form {
             ["textureSelectorMode", this.settings.textureSelectorMode],
             ["refreshChunk", this.settings.refreshChunk],
             ["pasteWithoutPreview", this.settings.pasteWithoutPreview === true],
+            ["skipAirOnPaste", this.settings.skipAirOnPaste !== false],
         ];
         let form = mc
             .newCustomForm()
@@ -445,6 +446,13 @@ export default class SettingForm extends Form {
                     "dynamic.SettingForm.otherSettingForm.pasteWithoutPreview"
                 ),
                 setArr[10][1]
+            )
+            .addSwitch(
+                Tr._(
+                    this.player.langCode,
+                    "dynamic.SettingForm.otherSettingForm.skipAirOnPaste"
+                ),
+                setArr[11][1]
             );
 
         this.player.sendForm(form, (pl, data) => {

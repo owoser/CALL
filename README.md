@@ -73,7 +73,7 @@ Check the console: you should see
 
 ```
 [CALL][command] /call registered (alias: /ca)
-[CALL] 2.0.0 ready (root: .../plugins/CALL)
+[CALL] 4.2.0 ready (root: .../plugins/CALL)
 [CALL] Module loaded: call.superx101.basicShape.js
 ```
 
@@ -135,7 +135,7 @@ sneak to go back, left-click to flip the pivot.
 
 Full reference: **<https://owoser.github.io/CALL/#/user/config>**
 
-`plugins/CALL/config/configs.json` (JSON with comments). Since 3.1 the layout is
+`plugins/CALL/config/configs.jsonc` (JSON with comments). Since 3.1 the layout is
 `assets/` (read-only resources) + `config/` (your configuration) + `data/` (your data);
 an existing install is migrated automatically on first start.
 
@@ -151,12 +151,13 @@ Keys added in 2.0.0 / 3.x:
 | `previewCountdown` | `"always"` | Preview countdown on a boss bar (`always` / `never` / `op`); HUD mode controlled by `previewCountdownHud`. |
 | `defaultSaveFormat` | `"sgpk"` | Default format for `/ca save` (`sgpk` single-file StructGenPack or `mcstructure`); internal snapshots use `sgpk`, both formats load seamlessly. |
 | `default.pasteWithoutPreview` | `false` | When `false`, `call:wand_paste` requires an active preview first to prevent accidental pastes. |
-| `previewBlockYCorrection` | `0.4149` | Vertical alignment of the preview blocks, in blocks (calibrated). |
-| `areaTextTipInterval` | `1000` | Selection HUD refresh, ms (250-10000). |
-| `maxPlaceBlocks` | `40000` | Refuse a single restore larger than this instead of freezing. |
-| `placeBatchBlocks` | `600` | Blocks written between scheduler yields. |
-| `chunkLoader` | `"tickingarea"` | how chunks are force-loaded (`none` to disable). |
-| `chunkLoadTimeout` | `4000` | how long to wait for them, ms. |
+| `default.skipAirOnPaste` | `true` | Skip air blocks when pasting/loading structures (preserves terrain & accelerates SGPK streaming; undo/redo always restore full volume). |
+| `placeTickBudgetMs` | `15` | Per-tick write time budget in ms (5–45); yields automatically to keep 20 TPS while maximizing throughput (`traversalWaitTime` / `fillWaitTime` default `0`). |
+| `placeBatchBlocks` | `2000` | Max cells written per batch before yielding (paced primarily by `placeTickBudgetMs`). |
+| `maxPlaceBlocks` | `40000` | Single-shot block limit for shape generation. |
+| `maxRestoreBlocks` | `2000000` | Per-64×64-slice limit for restore / paste / load / undo operations. |
+| `chunkLoader` | `"tickingarea"` | How unloaded chunks are force-loaded (`none` to disable). |
+| `chunkLoadTimeout` | `15000` | How long to wait for chunk load/generation, ms. |
 
 Validate the pair offline with `npm run check:config`.
 
@@ -167,11 +168,11 @@ plugins/CALL/
   core/                   compiled program
   assets/                 read-only: lang/, icons, schemas, bin/CALL-CLI.exe
   config/                 your configuration
-    configs.json          global config (documented, with comments)
+    configs.jsonc         global config (documented, with comments)
     userlist.json         whitelist
     permission.json       file-based whitelist
   data/                   your data
-    nbt/                  .mcstructure slice files (1.x compatible)
+    nbt/                  .sgpk single-file & .mcstructure structures (private/public/copy/undo)
     shapes/               third-party shape packs
     import/ export/       import/export staging
     settings.json         per-player settings

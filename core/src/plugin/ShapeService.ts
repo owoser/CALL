@@ -87,10 +87,11 @@ export class ShapeService {
         tell(player, StrFactory.cmdTip(Tr._(lang, "dynamic.ShapeManager.run.creating")), MsgType.RAW);
 
         StructureService.undoSave(caPlayer, [structure], () => {
-            // mc.setStructure() crashes the server on this platform, so shapes are
-            // written block by block (async, yields between batches).
-            // writeAir:false - a shape pack uses air for "do not generate"
-            placeNbtAsync(nbt, pos, 600, { writeAir: false })
+            // Shapes use the fast tiered writer: 3D greedy /fill boxes + mc.setBlock + time-budget
+            // yielding, reusing the TargetHint captured by undoSave (writeAir:false skips air at 0 cost).
+            const batch = Number(Config.get(Config.GLOBAL, "placeBatchBlocks", 2000)) || 2000;
+            const targetHint = StructureService.takeTargetHint(caPlayer.xuid, pos.dimid);
+            placeNbtAsync(nbt, pos, batch, { writeAir: false, targetHint, useFill: true })
                 .then((written) => {
                     if (written > 0) {
                         tell(player, StrFactory.cmdSuccess(Tr._(lang, "dynamic.ShapeManager.run.success")), MsgType.RAW);

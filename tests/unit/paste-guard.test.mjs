@@ -90,21 +90,21 @@ test('paste wand guard wiring, chat delivery, settings form, and i18n keys are c
     }
 });
 
-test('config template v14 includes default.pasteWithoutPreview=false and migrates from v13', () => {
+test('config template includes default.pasteWithoutPreview=false and migrates from v13', () => {
     const J = mod('common/JsoncDoc.js');
     const C = mod('common/JsoncConfig.js');
     const tpl = readFileSync(join(ROOT, 'assets/configs.default.jsonc'), 'utf8');
     const parsed = J.parseJsonc(tpl);
-    assert.equal(parsed.version, 14);
+    assert.ok(parsed.version >= 14);
     assert.equal(parsed.default.pasteWithoutPreview, false);
 
     const oldV13 = tpl
-        .replace('"version": 14,', '"version": 13,')
+        .replace(/"version": \d+,/, '"version": 13,')
         .replace(/\s*\/\/ 允许未开启预览.*\n\s*"pasteWithoutPreview": false,/, '');
     assert.equal(J.parseJsonc(oldV13).default.pasteWithoutPreview, undefined);
     const migrated = C.migrateToTemplate(tpl, oldV13);
     assert.ok(migrated.text != null, 'v13 config must migrate to v14');
     const next = J.parseJsonc(migrated.text);
-    assert.equal(next.version, 14);
+    assert.equal(next.version, parsed.version);
     assert.equal(next.default.pasteWithoutPreview, false);
 });

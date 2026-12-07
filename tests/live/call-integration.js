@@ -2687,6 +2687,144 @@ async function runSuite() {
         return "empty clipboard -> preview load(.sgpk) -> move -> rotate90 -> nudge -> confirm -> undo exact";
     });
 
+    // --- skipAirOnPaste ("忽略空气粘贴") preserves destination terrain inside air cells ---
+    await checkAsync("ca.skipAirOnPaste", async () => {
+        const fp = fakePlayer(sim);
+        const src = spot(53);
+        const dst = spot(54);
+
+        // 4x2x4 hollow diamond ring with air interior
+        fillBox(src.x, src.y - 1, src.z, 4, 1, 4, "minecraft:stone");
+        fillBox(src.x, src.y, src.z, 4, 2, 4, "minecraft:air");
+        mc.setBlock(src.x, src.y, src.z, DIM, "minecraft:diamond_block", 0);
+        mc.setBlock(src.x + 3, src.y, src.z + 3, DIM, "minecraft:diamond_block", 0);
+
+        const area = new M.Area3(
+            new M.Pos3(src.x, src.y, src.z, DIM),
+            new M.Pos3(src.x + 3, src.y + 1, src.z + 3, DIM)
+        );
+        const copyComplex = await new Promise((resolve, reject) => {
+            M.StructureService.copy(fp, [new M.Structure(area, "skipair_copy")], false, {}, resolve);
+            setTimeout(() => reject(new Error("copy timed out")), 30000);
+        });
+
+        // Pre-fill destination with gold_block
+        fillBox(dst.x, dst.y - 1, dst.z, 4, 1, 4, "minecraft:stone");
+        fillBox(dst.x, dst.y, dst.z, 4, 2, 4, "minecraft:gold_block");
+
+        // Paste with writeAir = false (skipAirOnPaste = true)
+        await new Promise((resolve, reject) => {
+            M.StructureService.paste(
+                fp, new M.Pos3(dst.x, dst.y, dst.z, DIM), { copy: copyComplex },
+                resolve, "none", "0_degrees", "inplace", false
+            ).catch(reject);
+            setTimeout(() => reject(new Error("paste timed out")), 30000);
+        });
+        assert(blockTypeAt(dst.x, dst.y, dst.z) === "minecraft:diamond_block", "corner diamond missing");
+        assert(blockTypeAt(dst.x + 3, dst.y, dst.z + 3) === "minecraft:diamond_block", "far diamond missing");
+        assert(blockTypeAt(dst.x + 1, dst.y, dst.z + 1) === "minecraft:gold_block", "interior gold should be preserved when skipAirOnPaste=true");
+        M.StructureService.clearCopy(fp);
+        return "air skipped: corners placed, interior gold preserved";
+    });
+
+    // --- Real-world SGPK streaming benchmark (48x20x48 = 46,080 cells, ~90% air + chest + stairs) ---
+    await checkAsync("ca.fastSgpkBenchmark", async () => {
+        const fs = require("fs");
+        const fp = fakePlayer(sim);
+        const W = 48, H = 20, D = 48;
+        // Stack src and dst vertically above the work area (same loaded chunks, zero overlap)
+        const src = { x: BX - 16, y: BY + 40, z: BZ - 16 };
+        const dst = { x: BX - 16, y: BY + 64, z: BZ - 16 };
+        const fastFill = (x, y, z, w, h, d, blk) => {
+            const step = Math.max(1, Math.floor(30000 / (w * d)));
+            for (let dy = 0; dy < h; dy += step) {
+                const y1 = Math.min(y + h - 1, y + dy + step - 1);
+                mc.runcmdEx("/fill " + x + " " + (y + dy) + " " + z + " " + (x + w - 1) + " " + y1 + " " + (z + d - 1) + " " + blk);
+            }
+        };
+
+        // Ensure chunks around src/dst are loaded via tickingarea lease during setup
+        const { acquire } = require(path.join(M.root, "core", "src", "game", "Chunks.js"));
+        const setupArea = new M.Area3(
+            new M.Pos3(src.x, src.y, src.z, DIM),
+            new M.Pos3(dst.x + W - 1, dst.y + H - 1, dst.z + D - 1, DIM)
+        );
+        const lease = await acquire(setupArea, "bench48");
+        try {
+            // Build realistic 48x20x48 sparse structure (stone floor + 2 corner pillars + stairs + chest)
+            fastFill(src.x, src.y, src.z, W, H, D, "minecraft:air");
+            fastFill(src.x, src.y, src.z, W, 1, D, "minecraft:stone");
+            fastFill(src.x, src.y + 1, src.z, 2, H - 1, 2, "minecraft:stone_bricks");
+            fastFill(src.x + W - 2, src.y + 1, src.z + D - 2, 2, H - 1, 2, "minecraft:stone_bricks");
+            mc.setBlock(src.x + 5, src.y + 1, src.z + 5, DIM, "minecraft:oak_stairs", 0);
+            mc.setBlock(src.x + 6, src.y + 1, src.z + 5, DIM, "minecraft:chest", 0);
+            const ch = mc.getBlock(src.x + 6, src.y + 1, src.z + 5, DIM);
+            ch.getBlockEntity().setNbt(NBT.parseSNBT(
+                '{id:"Chest",Items:[{Name:"minecraft:diamond",Count:16b,Slot:0b}],Findable:0b}'
+            ));
+            fastFill(dst.x, dst.y, dst.z, W, H, D, "minecraft:air");
+
+            const area = new M.Area3(
+                new M.Pos3(src.x, src.y, src.z, DIM),
+                new M.Pos3(src.x + W - 1, src.y + H - 1, src.z + D - 1, DIM)
+            );
+            const t0 = Date.now();
+            const copyComplex = await new Promise((resolve, reject) => {
+                M.StructureService.copy(fp, [new M.Structure(area, "bench48")], false, {}, resolve);
+                setTimeout(() => reject(new Error("bench copy timed out")), 40000);
+            });
+            const copyMs = Date.now() - t0;
+            const sid = Object.keys(copyComplex)[0];
+            const sgpkBytes = fs.statSync(M.NBTService.pathOf(sid)).size;
+
+            // undoSave (populates TargetHint) + streaming SGPK paste
+            const dstArea = new M.Area3(
+                new M.Pos3(dst.x, dst.y, dst.z, DIM),
+                new M.Pos3(dst.x + W - 1, dst.y + H - 1, dst.z + D - 1, DIM)
+            );
+            const t1 = Date.now();
+            await new Promise((resolve, reject) => {
+                M.StructureService.undoSave(fp, [new M.Structure(dstArea)], resolve, reject);
+                setTimeout(() => reject(new Error("bench undoSave timed out")), 40000);
+            });
+            const undoSaveMs = Date.now() - t1;
+
+            const t2 = Date.now();
+            await new Promise((resolve, reject) => {
+                M.StructureService.paste(
+                    fp, new M.Pos3(dst.x, dst.y, dst.z, DIM), { copy: copyComplex },
+                    resolve, "none", "0_degrees", "inplace", true
+                ).catch(reject);
+                setTimeout(() => reject(new Error("bench paste timed out")), 40000);
+            });
+            const pasteMs = Date.now() - t2;
+
+            // Verify correctness: floor, pillar top, stairs, chest contents
+            assert(blockTypeAt(dst.x + 20, dst.y, dst.z + 20) === "minecraft:stone", "floor stone missing");
+            assert(blockTypeAt(dst.x + W - 1, dst.y + H - 1, dst.z + D - 1) === "minecraft:stone_bricks", "pillar top missing");
+            assert(blockTypeAt(dst.x + 5, dst.y + 1, dst.z + 5) === "minecraft:oak_stairs", "stairs missing");
+            const dstChest = mc.getBlock(dst.x + 6, dst.y + 1, dst.z + 5, DIM);
+            assert(String(dstChest.type) === "minecraft:chest", "chest missing");
+            assert(dstChest.getBlockEntity().getNbt().toSNBT().includes("diamond"), "chest diamond lost");
+
+            // Undo and time it
+            const t3 = Date.now();
+            await new Promise((resolve, reject) => {
+                M.StructureService.undoPop(fp, resolve);
+                setTimeout(() => reject(new Error("bench undoPop timed out")), 40000);
+            });
+            const undoMs = Date.now() - t3;
+            assert(blockTypeAt(dst.x + 20, dst.y, dst.z + 20) === "minecraft:air", "undo did not clear floor");
+
+            // Clean up src area
+            fastFill(src.x, src.y, src.z, W, H, D, "minecraft:air");
+            M.StructureService.clearCopy(fp);
+            return "48x20x48 (46080 cells, " + sgpkBytes + "B .sgpk): copy=" + copyMs + "ms, undoSave=" + undoSaveMs + "ms, paste=" + pasteMs + "ms, undo=" + undoMs + "ms";
+        } finally {
+            lease.release();
+        }
+    });
+
 }
 
 function finish() {

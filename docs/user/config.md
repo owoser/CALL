@@ -114,8 +114,9 @@ Windows 服务器上形如 `F:\SER-01\plugins\CALL\config\configs.jsonc`（旧�
 | `maxSaveStructure` | `30` | 0 – 200 | 每个玩家最多保存多少个结构 |
 | `maxUndoStep` | `5` | 0 – 100 | 撤销 / 重做的最大步数 |
 | `maxPlaceBlocks` | `40000` | 1000 – 200000 | **形状生成**单次最大方块数 |
-| `maxRestoreBlocks` | `2000000` | 40000 – 20000000 | **撤销 / 重做 / 粘贴 / 载入**单次最大方块数（恢复类操作通常远大于形状生成） |
-| `placeBatchBlocks` | `2000` | 50 – 5000 | 逐块写回时每批多少块后让出主线程；调小更平滑、调大更快 |
+| `maxRestoreBlocks` | `2000000` | 40000 – 20000000 | **撤销 / 重做 / 粘贴 / 载入**单个 64×64 分片的最大方块数上限（单文件 `.sgpk` 流式直写按最大 64×64 分片口径校验，因此数百万格的多分片建筑也可正常粘贴与撤销） |
+| `placeBatchBlocks` | `2000` | 50 – 5000 | 逐块写回时每批最大实际写入块数上限；让出节奏优先由 `placeTickBudgetMs` 决定 |
+| `placeTickBudgetMs` | `15` | 5 – 45 | 单 tick 最大写入耗时预算（毫秒）；默认 `15ms` 兼顾 20 TPS 流畅与高速写入，服主可按机器性能调至 `20`–`25` 追求更快速度 |
 | `viewMaxDistance` | `150` | 1 – 300 | 视野选区的最远距离 |
 
 ### 区块加载与指令节奏
@@ -124,8 +125,8 @@ Windows 服务器上形如 `F:\SER-01\plugins\CALL\config\configs.jsonc`（旧�
 |---|---|---|---|
 | `chunkLoader` | `"tickingarea"` | `tickingarea` / `none` | 用 `/tickingarea` 常加载区块（**不会移动玩家**）。设成 `none` 后远程大选区会失败 |
 | `chunkLoadTimeout` | `15000` | 500 – 60000 | 等待区块加载 / 生成的超时（毫秒）。大选区首次需要生成新区块，太小时会失败 |
-| `traversalWaitTime` | `300` | 0 – 10000 | 每个分片之间的间隔（毫秒） |
-| `fillWaitTime` | `40` | 0 – 1000 | 填充时每条指令之间的间隔（毫秒） |
+| `traversalWaitTime` | `0` | 0 – 10000 | 分片间的额外固定间隔（毫秒）；`0` 表示按 `placeTickBudgetMs` 自动时间片让出，不空等 |
+| `fillWaitTime` | `0` | 0 – 1000 | 填充指令间的额外固定间隔（毫秒）；`0` 表示按 `placeTickBudgetMs` 自动时间片让出 |
 
 ### 新玩家默认设置（`default` 对象）
 
@@ -144,6 +145,7 @@ Windows 服务器上形如 `F:\SER-01\plugins\CALL\config\configs.jsonc`（旧�
 | `loadChuckTip` | `true` | 加载区块时是否提示 |
 | `textureSelectorMode` | `false` | 材质选区模式 |
 | `pasteWithoutPreview` | `false` | 是否允许未开启预览时直接用粘贴魔杖粘贴（`false` = 必须先用预览魔杖确认位置，防止误触） |
+| `skipAirOnPaste` | `true` | 忽略空气粘贴（默认 `true`：粘贴/加载时跳过空气，不破坏原地形且利用 SGPK 空气剔除大幅提速；撤销/重做不受影响） |
 | `barReplace` / `barReplaced` | `0` / `1` | 填充时的"替换前 / 后"行为（0–10） |
 
 ## 已废弃的键

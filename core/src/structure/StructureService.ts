@@ -18,6 +18,7 @@ import { clipboardBox, clipboardMin } from "./Clipboard";
 import StructureStore, { StoreKind, StoredFormat, sliceFileName } from "./StructureStore";
 import { StructureLayout, parseStructureLayout, transformLayout } from "../io/NbtCodec";
 import { encodeSgpkFromLayout, mergeSliceLayouts, readSgpkSummary, sliceLayout } from "../io/SgpkCodec";
+import { TargetHint, buildTargetHint, decideTickBudgetMs } from "./FastFillPlan";
 
 /** One warn is enough when historical snapshots carry no dimension. */
 let warnedUndoDimension = false;
@@ -48,6 +49,17 @@ export default class StructureService {
         STABLE: 1
     }
     public static uid = 0;
+    /** Target-world hint captured by the most recent undoSave, consumed once by the next write. */
+    private static undoHints = new Map<string, { dimid: number; at: number; hint: TargetHint }>();
+
+    /** Consume the TargetHint captured by the immediately preceding undoSave (valid for 30s). */
+    public static takeTargetHint(xuid: string, dimid: number): TargetHint | undefined {
+        const entry = StructureService.undoHints.get(xuid);
+        if (entry == null) return undefined;
+        StructureService.undoHints.delete(xuid);
+        if (entry.dimid !== dimid || Date.now() - entry.at > 30000) return undefined;
+        return entry.hint;
+    }
 
     // ---------------------------------------------------------------- helpers
     private static langOf(caPlayer: CAPlayer): string {
@@ -153,7 +165,7 @@ export default class StructureService {
         /** Receives the number of slices that failed (0 = complete success). */
         overCallback: (failed: number) => void,
         failCallback: (x: number, z: number) => void,
-        waitTime: number = Number(Config.get(Config.GLOBAL, "traversalWaitTime", 20)) || 20
+        waitTime: number = Number(Config.get(Config.GLOBAL, "traversalWaitTime", 0)) || 0
     ): Promise<void> {
         const mx = areas.length;
         const mz = mx > 0 ? areas[0].length : 0;
@@ -178,16 +190,17 @@ export default class StructureService {
         try {
             reportProgress(0, true);
 
+            const budgetMs = decideTickBudgetMs(Config.get(Config.GLOBAL, "placeTickBudgetMs", 15));
+            let sliceClock = Date.now();
             for (let x = 0; x < mx; x++) {
                 for (let z = 0; z < mz; z++) {
                     const slice = areas[x][z];
-                    // The lease must live until AFTER the slice work: /fill and
-                    // mc.getStructure both fail on unloaded chunks, and BDS reports that
-                    // as "cannot place blocks outside of the world".
-                    const lease = await acquire(slice, "slice " + x + "," + z);
+                    // Skip /tickingarea add+remove when the slice is already loaded near the player!
+                    const alreadyLoaded = isLoaded(slice);
+                    const lease = alreadyLoaded ? null : await acquire(slice, "slice " + x + "," + z);
                     let stepOk = false;
                     try {
-                        const loaded = await StructureService.loadChunk(caPlayer, slice);
+                        const loaded = alreadyLoaded ? true : await StructureService.loadChunk(caPlayer, slice);
                         if (loaded) {
                             try {
                                 stepOk = await successCallback(x, z);
@@ -197,14 +210,10 @@ export default class StructureService {
                             }
                         }
                     } finally {
-                        lease.release();
+                        if (lease != null) lease.release();
                     }
                     if (!stepOk) {
                         failedSlices++;
-                        // DO NOT abort the whole operation here. A 96x96 selection is 4
-                        // slices; giving up on the first bad one left every later slice
-                        // untouched while the player was told nothing at all (the early
-                        // `return` also skipped overCallback). Keep going and report.
                         try {
                             failCallback(x, z);
                         } catch (e) {
@@ -213,7 +222,13 @@ export default class StructureService {
                         continue;
                     }
                     reportProgress(((x * mz + z + 1) * 100) / total);
-                    await sleep(waitTime);
+                    if (waitTime > 0) {
+                        await sleep(waitTime);
+                        sliceClock = Date.now();
+                    } else if (Date.now() - sliceClock >= budgetMs) {
+                        await sleep(0);
+                        sliceClock = Date.now();
+                    }
                 }
             }
 
@@ -297,7 +312,7 @@ export default class StructureService {
                 () => {
                     failed = true;
                 },
-                20
+                0
             );
 
             if (failed || captured.length === 0) {
@@ -308,8 +323,17 @@ export default class StructureService {
             try {
                 const lens = structure.area.getLens();
                 const unified = mergeSliceLayouts(captured, [lens[0], lens[1], lens[2]]);
-                const sgpkBytes = encodeSgpkFromLayout(unified, structure.name || structid, [0, 0, 0]);
+                const profile = (kind === "copy" || kind === "undo" || kind === "redo") ? "fast" : "balanced";
+                const sgpkBytes = encodeSgpkFromLayout(unified, structure.name || structid, [0, 0, 0], { profile });
                 NBTService.writeSgpk(structid, sgpkBytes);
+                if (kind === "undo") {
+                    const stOrigin = structure.area.start;
+                    StructureService.undoHints.set(caPlayer.xuid, {
+                        dimid: stOrigin.dimid,
+                        at: Date.now(),
+                        hint: buildTargetHint(stOrigin.x, stOrigin.y, stOrigin.z, stOrigin.dimid, unified),
+                    });
+                }
             } catch (e) {
                 StructureStore.remove(structid, [structid], (id) => NBTService.filePath(id, "sgpk"));
                 throw new Error(Tr._(lang, "dynamic.StructureManager.save.failed", structid) + ": " + describeError(e));
@@ -380,7 +404,8 @@ export default class StructureService {
         overCallback: (failed: number) => void,
         clipboardOrigin: { x: number; y: number; z: number } | null = null,
         pivot: PivotMode = "inplace",
-        clipboardSize: { x: number; y: number; z: number } | null = null
+        clipboardSize: { x: number; y: number; z: number } | null = null,
+        writeAir: boolean = true
     ): Promise<number> {
         let failedSlices = 0;
         // A slice keeps its offset inside the clipboard: subtracting the clipboard's minimum
@@ -409,13 +434,14 @@ export default class StructureService {
             || StructureStore.formatOf(sliceSid) === "sgpk"
             || NBTService.formatOf(sliceSid) === "sgpk";
 
+        const targetHint = StructureService.takeTargetHint(caPlayer.xuid, posInt.dimid);
+
         if (isSingleSgpk) {
             const rawBytes = NBTService.readBytes(sliceSid);
-            const transformed = transformLayout(parseStructureLayout(rawBytes), {
-                mirror: mirrorMode,
-                rotation: rotateDeg,
-            });
-            const [ow, oh, od] = transformed.size;
+            const summary = readSgpkSummary(rawBytes);
+            const [rawW, rawH, rawD] = summary.totalSize;
+            const [ow, od] = transformedSize(rawW, rawD, rotateDeg);
+            const oh = rawH;
             const totalW = clipboardSize != null ? clipboardSize.x : boxW;
             const totalD = clipboardSize != null ? clipboardSize.z : boxD;
             const [dx, dz] = sliceDestMin(
@@ -430,28 +456,78 @@ export default class StructureService {
                 new Pos3(destOrigin.x + ow - 1, destOrigin.y + oh - 1, destOrigin.z + od - 1, posInt.dimid)
             );
             const sgpkAreas = new Structure(destArea).getAreas();
-            await StructureService.traversal(
-                caPlayer,
-                sgpkAreas,
-                Tr._(lang, "dynamic.StructureManager.load.loading", `${index + 1}/${total}`),
-                (x: number, z: number) => {
-                    const win = sgpkAreas[x][z];
-                    const wx0 = win.start.x - destOrigin.x;
-                    const wz0 = win.start.z - destOrigin.z;
-                    const ww = win.end.x - win.start.x + 1;
-                    const wd = win.end.z - win.start.z + 1;
-                    const sub = sliceLayout(transformed, wx0, wz0, ww, wd);
-                    return NBTService.loadLayoutAsync(caPlayer, sub, win.start, "none", 0).then(() => true);
-                },
-                (failed: number) => {
-                    failedSlices = failed;
-                    overCallback(failed);
-                },
-                () => {
-                    // handled by traversal
-                },
-                Number(Config.get(Config.GLOBAL, "traversalWaitTime", 20)) || 20
-            );
+            const unloaded: Area3[] = [];
+            for (let ix = 0; ix < sgpkAreas.length; ix++) {
+                for (let iz = 0; iz < sgpkAreas[ix].length; iz++) {
+                    if (!isLoaded(sgpkAreas[ix][iz])) unloaded.push(sgpkAreas[ix][iz]);
+                }
+            }
+
+            // Always stream SGPK directly Pack-by-Pack & Chunk-by-Chunk so multi-million-block
+            // structures never allocate dense transformed arrays. When <= 4 slices are unloaded,
+            // lease them upfront; otherwise use a single rolling 64x64 on-demand lease.
+            caPlayer.forbidCmd = true;
+            const leases: Array<{ release: () => void }> = [];
+            let rollingLease: { release: () => void } | null = null;
+            let rollingKey = "";
+            try {
+                let allReady = true;
+                if (unloaded.length <= 4) {
+                    for (let i = 0; i < unloaded.length; i++) {
+                        const lease = await acquire(unloaded[i], "sgpk " + i);
+                        leases.push(lease);
+                        if (!(await StructureService.loadChunk(caPlayer, unloaded[i]))) {
+                            allReady = false;
+                            break;
+                        }
+                    }
+                }
+                if (!allReady) {
+                    failedSlices = 1;
+                } else {
+                    const ensureAreaLoaded = unloaded.length <= 4
+                        ? undefined
+                        : async (wx0: number, wy0: number, wz0: number, wx1: number, wy1: number, wz1: number): Promise<boolean> => {
+                            const box = new Area3(
+                                new Pos3(wx0, wy0, wz0, posInt.dimid),
+                                new Pos3(wx1, wy1, wz1, posInt.dimid)
+                            );
+                            if (isLoaded(box)) return true;
+                            const ix = Math.max(0, Math.min(sgpkAreas.length - 1, Math.floor((wx0 - destOrigin.x) / 64)));
+                            const iz = Math.max(0, Math.min(sgpkAreas[ix].length - 1, Math.floor((wz0 - destOrigin.z) / 64)));
+                            const key = ix + "," + iz;
+                            if (key === rollingKey && rollingLease != null && isLoaded(box)) return true;
+                            if (rollingLease != null) {
+                                rollingLease.release();
+                                rollingLease = null;
+                                rollingKey = "";
+                            }
+                            const slice = sgpkAreas[ix][iz];
+                            const leaseArea = new Area3(
+                                new Pos3(Math.min(slice.start.x, wx0), Math.min(slice.start.y, wy0), Math.min(slice.start.z, wz0), posInt.dimid),
+                                new Pos3(Math.max(slice.end.x, wx1), Math.max(slice.end.y, wy1), Math.max(slice.end.z, wz1), posInt.dimid)
+                            );
+                            rollingLease = await acquire(leaseArea, "sgpk_" + ix + "_" + iz);
+                            rollingKey = key;
+                            const ok = await StructureService.loadChunk(caPlayer, leaseArea);
+                            if (!ok) failedSlices++;
+                            return ok;
+                        };
+                    await NBTService.loadSgpkStreamAsync(caPlayer, rawBytes, destOrigin, mirrorMode, rotateDeg, {
+                        writeAir,
+                        targetHint,
+                        ensureAreaLoaded,
+                    });
+                }
+            } catch (e) {
+                logFailure("StructureService.sgpkStream", e);
+                failedSlices = Math.max(1, failedSlices);
+            } finally {
+                if (rollingLease != null) rollingLease.release();
+                for (const l of leases) l.release();
+                caPlayer.forbidCmd = false;
+            }
+            overCallback(failedSlices);
             return failedSlices;
         }
 
@@ -501,7 +577,10 @@ export default class StructureService {
                 const saveid = StructureStore.sliceSidOf(structid) + "_" + x + "_" + z;
                 const target = areas[x][z].start;
                 // placement is asynchronous (block by block, yielding between batches)
-                return NBTService.loadAsync(caPlayer, saveid, target, mirror, degreeNum).then(() => true);
+                return NBTService.loadAsync(caPlayer, saveid, target, mirror, degreeNum, {
+                    writeAir,
+                    targetHint,
+                }).then(() => true);
             },
             (failed: number) => {
                 failedSlices = failed;
@@ -510,7 +589,7 @@ export default class StructureService {
             () => {
                 // handled by traversal (failCallback); nothing extra to clean up here
             },
-            Number(Config.get(Config.GLOBAL, "traversalWaitTime", 20)) || 20
+            Number(Config.get(Config.GLOBAL, "traversalWaitTime", 0)) || 0
         );
 
         return failedSlices;
@@ -1161,7 +1240,8 @@ export default class StructureService {
         overCallback: () => void,
         mirror: "none" | "x" | "z" | "xz" = "none",
         degrees: string = "0_degrees",
-        pivot: PivotMode = "inplace"
+        pivot: PivotMode = "inplace",
+        writeAir: boolean = true
     ): Promise<void> {
         const complex = data?.copy ?? {};
         const keys = Object.keys(complex);
@@ -1170,16 +1250,21 @@ export default class StructureService {
         const box = clipboardBox(complex);
         const origin = box != null ? box.min : clipboardMin(complex);
         const totalSize = box != null ? box.size : null;
+        let failed = 0;
         for (let i = 0; i < keys.length; i++) {
             const sid = keys[i];
-            await StructureService.load(
+            failed += await StructureService.load(
                 caPlayer, complex[sid], sid, pos, i, keys.length,
                 mirror, degrees, false, true, false, 100, "",
                 () => { /* per-slice */ },
                 origin,
                 pivot,
-                totalSize
+                totalSize,
+                writeAir
             );
+        }
+        if (failed > 0) {
+            throw new Error("paste incomplete: " + failed + " slice(s) failed");
         }
         overCallback();
     }
