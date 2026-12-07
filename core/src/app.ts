@@ -599,6 +599,19 @@ function loadPlugins() {
 
 export default function main() {
     if (!Config.get(Config.GLOBAL, "enable")) return;
+    // Hard prerequisite: CALL refuses to start without HologramLib. Run before init() so no
+    // commands/listeners/timers are registered, and throw outside init()'s try/catch.
+    try {
+        HoloCompat.requireInstalled(true);
+    } catch (e) {
+        const msg = describeError(e);
+        try {
+            logger.error(msg);
+        } catch {
+            // logger unavailable
+        }
+        throw e;
+    }
     if (!init()) return;
 
     Other.setClock();

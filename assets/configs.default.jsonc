@@ -7,7 +7,7 @@
  * 所有尺寸单位：格；所有时间单位：毫秒（注明“秒”的除外）。
  */
 {
-    "version": 13,
+    "version": 14,
 
     // ===== 基础 ==========================================
     // 总开关；false = 整个插件不工作
@@ -179,6 +179,8 @@
         // 加载区块时提示
         "loadChuckTip": true,
         "textureSelectorMode": false,
+        // 允许未开启预览时直接用粘贴魔杖粘贴（false = 必须先预览，防止误触）
+        "pasteWithoutPreview": false,
         // 自定义显示坐标，null = 跟随玩家
         "displayPos": null,
         "texture": { "a": null, "b": null },
@@ -206,7 +208,7 @@
             "call:wand_paste": {
                 "": {
                     "cmds": ["call paste ${block.pos.x} ${block.pos.y} ${block.pos.z}"],
-                    "describe": "粘贴魔杖（有预览时左右键都贴在预览位置；没有预览时贴在点击位置）\nPaste wand: pastes at the preview when one is open, otherwise at the click"
+                    "describe": "粘贴魔杖（有预览时左右键都贴在预览位置；默认需先预览防误触，可在其他设置开启无预览粘贴）\nPaste wand: pastes at preview; requires preview by default (toggle in Other Settings)"
                 }
             },
             "call:wand_preview": {

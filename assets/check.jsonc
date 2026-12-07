@@ -1,5 +1,5 @@
 {
-  "version": 13,
+  "version": 14,
   "configs": {
     "enable": {
       "type": "boolean"
@@ -294,6 +294,9 @@
       "type": "boolean"
     },
     "default.textureSelectorMode": {
+      "type": "boolean"
+    },
+    "default.pasteWithoutPreview": {
       "type": "boolean"
     },
     "default.texture": {

@@ -14,6 +14,7 @@ export interface Settings {
     loadChuckTip: boolean,
     textureSelectorMode: boolean,
     refreshChunk: boolean,
+    pasteWithoutPreview: boolean,
     displayPos: any,
     texture: {
         a: {
@@ -47,6 +48,7 @@ export const defaultSettings: Settings = {
     loadChuckTip: true,
     textureSelectorMode: false,
     refreshChunk: false,
+    pasteWithoutPreview: false,
     displayPos: null,
     texture: {
         a: null,

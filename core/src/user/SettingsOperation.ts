@@ -1,6 +1,7 @@
 import CAPlayer from "./CAPlayer";
 import StrFactory from "../util/StrFactory";
 import Tr from "../util/Translator";
+import { defaultSettings } from "../temp/Data";
 
 export default class SettingsOperation {
     private static forbidModifyKeys: Set<string>;
@@ -42,16 +43,19 @@ export default class SettingsOperation {
         let successKey = "";
         let failKey = "";
         let data = JSON.parse(jsonText);
-        let set = new Set(Object.keys(caPlayer.settings));
+        let set = new Set([...Object.keys(defaultSettings), ...Object.keys(caPlayer.settings)]);
+        let changed = false;
         Object.keys(data).forEach((key) => {
             if (set.has(key) && !SettingsOperation.forbidModifyKeys.has(key)) {
                 successKey += `${key}=${data[key]},`;
                 caPlayer.settings[key] = data[key];
+                changed = true;
             }
             else {
                 failKey += key + ",";
             }
         });
+        if (changed) caPlayer.persistSettings();
         successKey = successKey.substring(0, successKey.length - 1);
         failKey = failKey.substring(0, failKey.length - 1);
         output.success(StrFactory.cmdSuccess(Tr._(caPlayer.$.langCode, "dynamic.SettingsOperation.set.success", successKey, failKey === "" ? "" : StrFactory.red(Tr._(caPlayer.$.langCode, "dynamic.SettingsOperation.set.other", failKey)))));

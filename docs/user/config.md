@@ -143,6 +143,7 @@ Windows 服务器上形如 `F:\SER-01\plugins\CALL\userdata\config\configs.json`
 | `displayProgressBar` | `true` | 是否显示进度信息（方式由 `previewCountdownHud` 决定：动作栏或 Boss 条） |
 | `loadChuckTip` | `true` | 加载区块时是否提示 |
 | `textureSelectorMode` | `false` | 材质选区模式 |
+| `pasteWithoutPreview` | `false` | 是否允许未开启预览时直接用粘贴魔杖粘贴（`false` = 必须先用预览魔杖确认位置，防止误触） |
 | `barReplace` / `barReplaced` | `0` / `1` | 填充时的"替换前 / 后"行为（0–10） |
 
 ## 已废弃的键

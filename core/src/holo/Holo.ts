@@ -6,9 +6,9 @@ import Paths from "../common/Paths";
  * Thin, defensive bridge to HologramLib (a native LeviLamina mod that can send DebugShape
  * packets to clients).
  *
- * Everything here is optional: when the library is missing, the wrong version, or lrca is
- * not loaded, `available()` is false and every call becomes a no-op. That matters because
- * CALL must keep working on servers that do not run HologramLib at all.
+ * HologramLib is a mandatory prerequisite enforced at startup (see HoloCompat.requireInstalled).
+ * Helper calls here still stay defensive so unit tests and diagnostics never crash when lrca is
+ * unavailable.
  *
  * Binding notes (from the library's own docs):
  *   - functions are exposed as ll.import("HologramLib", "<original name>");
@@ -44,20 +44,32 @@ function resolve(name: string): AnyFn | null {
     if (cache.has(name)) return cache.get(name) as AnyFn | null;
 
     let fn: AnyFn | null = null;
+    let checkedExportAbsence = false;
 
     // 1. direct lrca import - the documented path, no filesystem guessing
     try {
         const g: any = typeof ll !== "undefined" ? (ll as any) : null;
         if (g != null && typeof g.import === "function") {
-            const f = g.import("HologramLib", name);
-            if (typeof f === "function") fn = f as AnyFn;
+            // CRITICAL: LSE's ll.import() returns a stub wrapper even when an export does NOT
+            // exist. When ll.hasExported is available, confirm the export is actually registered.
+            if (typeof g.hasExported === "function") {
+                if (g.hasExported("HologramLib", name) === true) {
+                    const f = g.import("HologramLib", name);
+                    if (typeof f === "function") fn = f as AnyFn;
+                } else {
+                    checkedExportAbsence = true;
+                }
+            } else {
+                const f = g.import("HologramLib", name);
+                if (typeof f === "function") fn = f as AnyFn;
+            }
         }
     } catch {
         // lrca missing
     }
 
-    // 2. the shipped wrapper (also gives us HL.has() for a version check)
-    if (fn == null) {
+    // 2. the shipped wrapper (only when lrca could not definitively report the export missing)
+    if (fn == null && !checkedExportAbsence) {
         try {
             const file = wrapperPath();
             if (file != null) {

@@ -2508,6 +2508,82 @@ async function runSuite() {
         return "captured " + liqs.length + " liquid cell(s) in SGPK Section 6 (bridge=" + (ExtraBlock.available() ? ExtraBlock.provider() : "none") + ")";
     });
 
+    // --- HologramLib hard prerequisite passes on a server with HologramLib installed ---
+    await checkAsync("ca.holoRequired", async () => {
+        const HoloCompat = require(path.join(M.root, "core", "src", "holo", "HoloCompat.js")).default;
+        const st = HoloCompat.requireInstalled(true);
+        assert(st.installed && st.caps.bridge, "expected HologramLib bridge to be active");
+        const msg = HoloCompat.missingDependencyMessage({
+            installed: false,
+            version: "unknown",
+            caps: { bridge: false },
+        });
+        assert(msg.includes("https://github.com/Ieckseyr/HologramLib"), "missing GitHub URL in error message");
+        return "requireInstalled OK (" + st.version + ", exports=" + st.exports + ")";
+    });
+
+    // --- Paste wand anti-misclick guard ("无预览粘贴", default OFF) ---
+    await checkAsync("ca.pasteWandGuard", async () => {
+        const { ToolOperation } = require(path.join(M.root, "core", "src", "user", "ToolOperation.js"));
+        const SettingsOperation = require(path.join(M.root, "core", "src", "user", "SettingsOperation.js")).default;
+        const Players = require(path.join(M.root, "core", "src", "user", "Players.js")).default;
+        const CAPlayer = require(path.join(M.root, "core", "src", "user", "CAPlayer.js")).default;
+        const { ToolType } = require(path.join(M.root, "core", "src", "temp", "Tool.js"));
+
+        SettingsOperation.onServerCreate();
+        const fp = new CAPlayer(sim.xuid);
+        assert(fp.settings.pasteWithoutPreview === false, "default pasteWithoutPreview must be false, got " + fp.settings.pasteWithoutPreview);
+
+        const told = [];
+        const mockPlayer = {
+            realName: sim.realName,
+            langCode: "zh_CN",
+            xuid: sim.xuid,
+            sendText(msg, type) { told.push({ msg: String(msg), type }); return true; },
+            tell(msg, type) { told.push({ msg: String(msg), type }); return true; },
+            getInventory() { return { getAllItems: () => [] }; },
+            getHand() { return null; },
+        };
+        Object.defineProperty(fp, "$", { configurable: true, get: () => mockPlayer });
+
+        const dispatched = [];
+        const origSilence = Players.silenceCmd;
+        Players.silenceCmd = (_p, cmd) => { dispatched.push(String(cmd)); };
+
+        try {
+            const wand = { type: "call:wand_paste", getNbt: () => null };
+            const p = spot(49);
+            const blk = mc.getBlock(p.x, p.y, p.z, DIM);
+            const pf = { x: p.x, y: p.y, z: p.z, dimid: DIM };
+
+            // 1. Default OFF + no preview -> blocked + chat (MsgType.RAW = 0) warning
+            ToolOperation.onClick(ToolType.RIGHT, fp, wand, blk, pf, "block");
+            assert(dispatched.length === 0, "paste wand should be blocked when pasteWithoutPreview=false, got " + JSON.stringify(dispatched));
+            assert(told.length === 1, "expected 1 chat warning, got " + told.length);
+            assert(told[0].type === 0, "warning must be sent to chat (MsgType.RAW=0), got " + told[0].type);
+            assert(told[0].msg.includes("预览魔杖"), "warning text mismatch: " + told[0].msg);
+
+            // 2. Enable pasteWithoutPreview via SettingsOperation.set
+            const setOut = { ok: [], err: [], success(m) { this.ok.push(m); }, error(m) { this.err.push(m); } };
+            SettingsOperation.set(setOut, fp, JSON.stringify({ pasteWithoutPreview: true }));
+            assert(fp.settings.pasteWithoutPreview === true, "SettingsOperation.set did not toggle pasteWithoutPreview");
+
+            // Wait past the 250ms click debounce
+            await new Promise((r) => setTimeout(r, 280));
+
+            // 3. Enabled ON + no preview -> passes through to normal direct paste command
+            ToolOperation.onClick(ToolType.RIGHT, fp, wand, blk, pf, "block");
+            assert(dispatched.length === 1 && dispatched[0].startsWith("call paste "), "expected direct paste dispatch, got " + JSON.stringify(dispatched));
+            assert(told.length === 1, "no extra warning expected when pasteWithoutPreview=true");
+        } finally {
+            delete fp.$;
+            Players.silenceCmd = origSilence;
+            fp.settings.pasteWithoutPreview = false;
+            fp.persistSettings();
+        }
+        return "blocked (chat RAW) when OFF; direct paste dispatched when ON";
+    });
+
 }
 
 function finish() {

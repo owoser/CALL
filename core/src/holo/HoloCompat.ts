@@ -20,8 +20,9 @@ import ExtraBlock from "./ExtraBlock";
  * The ABI / LSE / endstone versions move independently; only a vtable change in
  * include/hologramlib/*.h forces C++ consumers to rebuild, which never concerns a script caller.
  *
- * Nothing here is fatal: a server without the library keeps every other feature. Missing
- * capabilities are announced once and the affected preview/paste features degrade.
+ * HologramLib is a mandatory prerequisite: CALL refuses to start and throws with download
+ * instructions when the library is missing or fails to expose its bridge. On an older surface
+ * that still loads, missing optional capabilities are announced once.
  */
 
 /** Supported ABI line. Documentation value only - never used to enable a feature. */
@@ -29,6 +30,9 @@ export const HOLO_ABI = "1.37.0";
 /** First release of the 450-export surface (block states + block entities + version exports). */
 export const HOLO_MIN_RELEASE_26_51 = "26.51.11";
 export const HOLO_MIN_RELEASE_26_60 = "26.60.8";
+export const HOLO_GITHUB_URL = "https://github.com/Ieckseyr/HologramLib";
+export const HOLO_RELEASES_URL = "https://github.com/Ieckseyr/HologramLib/releases";
+export const HOLO_DOCS_URL = "https://ieckseyr.github.io/HologramLib/";
 
 export interface HoloCaps {
     /** The library answers at all (shapeCreateBox is its oldest stable export). */
@@ -190,7 +194,9 @@ export function status(force = false): HoloStatus {
 
     let reason = "";
     if (!installed) {
-        reason = "未检测到 HologramLib（线框、预览、左键空气点击不可用；其余功能正常）";
+        reason = "未检测到必需前置库 HologramLib，请前往 " + HOLO_GITHUB_URL + " 安装";
+    } else if (!caps.bridge) {
+        reason = "HologramLib 文件存在但未成功加载（RemoteCall 导出不可用），请检查版本并前往 " + HOLO_GITHUB_URL + " 更新";
     } else if (missing.length > 0) {
         reason = "HologramLib 导出面偏旧（" + (exports > 0 ? exports + " 条" : "未知条数") +
             "，需要 450 条）：已禁用 " + missing.join("、") +
@@ -243,7 +249,7 @@ function mark(on: boolean): string {
 /** One concise line for the startup log and `/ca tools status`. */
 export function describe(): string {
     const s = status();
-    if (!s.installed) return "HologramLib: 未安装（线框/预览/左键不可用）";
+    if (!s.installed) return "HologramLib: 未安装（必需前置库，请前往 " + HOLO_GITHUB_URL + " 安装）";
     const surface = s.exports > 0 ? s.exports + " exports" : "unknown exports";
     const head = "HologramLib " + s.version + " (ABI " + s.api +
         (s.lse === "unknown" ? "" : " / LSE " + s.lse) + " · " + surface + ")";
@@ -307,6 +313,35 @@ export function warnOnce(): void {
     }
 }
 
+/** Build the fatal startup message shown when HologramLib is missing or did not load. */
+export function missingDependencyMessage(
+    st: Pick<HoloStatus, "installed" | "version" | "caps">
+): string {
+    const detail = st.installed && !st.caps.bridge
+        ? "检测到 HologramLib (" + st.version + ") 目录，但前置库未成功加载（RemoteCall 导出不可用，可能与当前 LeviLamina 版本不匹配）"
+        : "未检测到必需的前置库 HologramLib";
+    return [
+        "[CALL] 启动失败：" + detail + "，CALL 无法启动。",
+        "请先安装与当前服务端版本匹配的 HologramLib 后再重启服务器：",
+        "  - GitHub: " + HOLO_GITHUB_URL,
+        "  - 下载页面: " + HOLO_RELEASES_URL,
+        "  - 使用文档: " + HOLO_DOCS_URL,
+        "  - lip 安装: lip install github.com/Ieckseyr/HologramLib",
+    ].join("\n");
+}
+
+/**
+ * Enforce HologramLib as a hard prerequisite at plugin startup.
+ * Throws an Error with installation links when the library is missing or failed to load.
+ */
+export function requireInstalled(force = true): HoloStatus {
+    const st = status(force);
+    if (!st.installed || !st.caps.bridge) {
+        throw new Error(missingDependencyMessage(st));
+    }
+    return st;
+}
+
 /** Forget the probe (tests / after the admin installs the library). */
 export function reset(): void {
     cached = null;
@@ -320,7 +355,12 @@ export default {
     HOLO_ABI,
     HOLO_MIN_RELEASE_26_51,
     HOLO_MIN_RELEASE_26_60,
+    HOLO_GITHUB_URL,
+    HOLO_RELEASES_URL,
+    HOLO_DOCS_URL,
     status,
+    missingDependencyMessage,
+    requireInstalled,
     swingCount,
     swingAvailable,
     removeReliable,

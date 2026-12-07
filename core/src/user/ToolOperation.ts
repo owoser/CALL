@@ -15,6 +15,7 @@ import { faceFromView } from "../common/ViewFace";
 import { matchBinding } from "./Bindings";
 import { migratePosfBindings } from "./BindingMigration";
 import { ToolItems, TOOL } from "./ToolItems";
+import { decidePasteWandAction } from "./PasteGuard";
 import { MsgType, tell } from "../util/Msg";
 
 type ToolVariable = {
@@ -329,12 +330,14 @@ export class ToolOperation {
     }
 
     /**
-     * Paste the preview when the PASTE WAND is used, on either button and either target.
+     * Handle PASTE WAND clicks on either button and either target (block or air).
      *
      * The paste wand answers BOTH buttons today (the left side falls back to the right binding),
-     * so all four combinations must land here - a click on a block and a click on air, left and
-     * right - otherwise one of them would fall through to `call paste <feet>` and paste one block
-     * off. Without a preview this returns false and the normal binding runs unchanged.
+     * so all four combinations land here:
+     *  - preview open -> confirm & paste at the preview location;
+     *  - no preview & pasteWithoutPreview !== true (default) -> block to prevent misclicks and
+     *    remind the player in chat to preview first;
+     *  - no preview & pasteWithoutPreview === true -> return false so normal direct paste runs.
      */
     private static tryPreviewPaste(caPlayer: CAPlayer, item: any, source: string): boolean {
         if (caPlayer == null) return false;
@@ -345,13 +348,28 @@ export class ToolOperation {
         } catch {
             has = false;
         }
-        if (!has) return false;
+        const action = decidePasteWandAction(has, caPlayer.settings?.pasteWithoutPreview);
+        if (action === "direct-paste") return false;
 
-        // A block click and an air click can both fire for one physical click: run the paste once.
+        // A block click and an air click can both fire for one physical click: handle once.
         const now = Date.now();
         const last = ToolOperation.lastAction.get(caPlayer.xuid) ?? 0;
         if (now - last < 250) return true;
         ToolOperation.lastAction.set(caPlayer.xuid, now);
+
+        if (action === "block") {
+            ToolOperation.logPath(caPlayer, "paste-blocked", item, source);
+            const player = caPlayer.$;
+            if (player != null) {
+                tell(
+                    player,
+                    StrFactory.cmdWarn(Tr._(player.langCode, "dynamic.ToolOperation.paste.needPreview")),
+                    MsgType.RAW
+                );
+            }
+            return true;
+        }
+
         ToolOperation.logPath(caPlayer, "preview-paste", item, source);
 
         const player = caPlayer.$;

@@ -357,6 +357,7 @@ export default class SettingForm extends Form {
             ["saveEntity", this.settings.saveEntity],
             ["textureSelectorMode", this.settings.textureSelectorMode],
             ["refreshChunk", this.settings.refreshChunk],
+            ["pasteWithoutPreview", this.settings.pasteWithoutPreview === true],
         ];
         let form = mc
             .newCustomForm()
@@ -437,6 +438,13 @@ export default class SettingForm extends Form {
                     "dynamic.SettingForm.otherSettingForm.s39"
                 ),
                 setArr[9][1]
+            )
+            .addSwitch(
+                Tr._(
+                    this.player.langCode,
+                    "dynamic.SettingForm.otherSettingForm.pasteWithoutPreview"
+                ),
+                setArr[10][1]
             );
 
         this.player.sendForm(form, (pl, data) => {
