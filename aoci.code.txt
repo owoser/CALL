@@ -7,7 +7,7 @@
 AGENTS.md[SC9S]: F:工作区指令：项目规范（文档优先、排错协议、平台事实、库红线含"资源包禁带 texts/"、发版门禁、日志约定）加 AOCI 区块 | R:code:docs/dev/pitfalls.md,code:docs/dev/release.md | A:顶部 §0–§6 与 aoci:begin…aoci:end | S:内置包带 texts/languages.json 会让客户端语言整表失效（P0）
 CHANGELOG.md[SC8L]: F:版本史：按版本记录修复与变更，4.0.4 为重启后索引回填修复 | R:code:README.md | A:顶部 4.0.4/4.0.3/4.0.2 段落与历史 | S:顶部段落版本必须等于 package.json，否则 check:version 失败
 LICENSE[SC5L]: F:GPL-3.0 全文；项目以 GPL-3.0-or-later 分发并声明对 superx101/CALL 的派生关系 | R:code:README.md | A:- | S:派生自 GPL-3.0 上游，发布二进制必须同时提供对应源码，不得改为闭源许可
-README.md[RS9L]: F:仓库门面：功能简介、环境要求表（含 HologramLib 链接）、安装/构建说明、反馈渠道与致谢（含 Copyright (c) 2026 Cascatelle MIT） | R:code:docs/user/install.md | A:Requirements/Install/Feedback/Credits 各节 | S:环境要求表须列全前置库；开源格式版权致谢须保留
+README.md[RS9M]: F:仓库门面：功能简介、环境要求表（HologramLib 为必需前置库及链接）、安装/构建说明、反馈渠道与致谢（含 Cascatelle MIT） | R:code:docs/user/install.md | A:Requirements/Install/Feedback/Credits 各节 | S:环境要求表须注明 HologramLib 为必需前置并保留链接；开源格式版权致谢须保留
 build.json[FC5T]: F:部署目标配置：bdsDir=D:/MCserver/SER-DEV 与 pluginDir=CALL，供 npm run deploy 与 test:live 使用 | R:code:scripts/build.mjs | A:bdsDir、pluginDir | S:bdsDir 为空即禁用部署；deploy 会保留 plugins/<pluginDir> 下 config/ 与 data/，改 pluginDir 等同换服
 package-lock.json[FV3L]: F:npm 依赖锁定树（lockfileVersion 2），固定 acorn、escodegen、estraverse 等运行时依赖的精确版本 | R:code:package.json | A:packages 与 dependencies 节点 | S:顶层 version 仍是 2.0.0 与 package.json 不一致，不能据此判断发行版本
 package.json[PS9L]: F:插件包元数据与脚本入口（构建/部署/闸门/单测），当前 4.0.4 | R:code:tooth.json,code:CHANGELOG.md | A:version、scripts、devDependencies | S:版本号必须与 tooth.json、CHANGELOG 一致
@@ -47,8 +47,8 @@ CALL-CLI.deps.json[FV3T]: F:.NET 9 win-x64 运行依赖清单：CALL-CLI 依赖 
 CALL-CLI.runtimeconfig.json[FV2T]: F:CALL-CLI 的 .NET 9 运行时配置（tfm net9.0，关闭二进制序列化与元数据更新） | R:code:assets/bin/CALL-CLI.deps.json | A:runtimeOptions | S:目标机必须装 .NET 9 运行时；升 TFM 需整组重新 publish 所有 bin 资产
 
 ===E:/code/LL3/Plugins/CALL/assets/===
-check.jsonc[FC5T]: F:配置校验模板：一 key 一 spec（type/enum/min/max），与模板同 version（13），含 defaultSaveFormat 枚举，供 check:config 与启动自检 | R:code:assets/configs.default.jsonc | A:configs 下 79 条 spec | S:与模板 key 集合、version 必须一致；spec 必须在 configs 内
-configs.default.jsonc[FC5T]: F:默认配置模板（version 13）：分组 + 单行中文注释，新增 defaultSaveFormat（默认 sgpk）；items 每绑定 6 行，只绑 call:* | R:code:assets/check.jsonc,code:docs/user/config.md | A:version 与各分组键、defaultSaveFormat、default.items | S:行尾不能写 // 注释；改键必须 version+1 才会在启动时自动重排版
+check.jsonc[FC5M]: F:配置校验模板：一 key 一 spec（type/enum/min/max），与模板同 version（14），含 default.pasteWithoutPreview 等 80 条 spec | R:code:assets/configs.default.jsonc | A:configs 下 80 条 spec | S:与模板 key 集合、version 必须一致；spec 必须在 configs 内
+configs.default.jsonc[FC5M]: F:默认配置模板（version 14）：分组 + 单行中文注释，含 defaultSaveFormat 与 default.pasteWithoutPreview（默认 false）；items 只绑 call:* | R:code:assets/check.jsonc,code:docs/user/config.md | A:version、defaultSaveFormat、default.pasteWithoutPreview、default.items | S:行尾不能写 // 注释；改键必须 version+1 才会在启动时自动重排版
 help.json[FC5T]: F:游戏内帮助目录的三级键位映射（help.cN 分类→条目→翻译键），只放引用不放正文 | R:code:assets/lang/zh_CN.lang | A:help.c0…help.c3 | S:值必须是 lang 中存在的 help.*.tN 键；改文案只动语言文件，不必动本文件
 icons.json[FC5T]: F:原版物品图标名白名单（apple、bed_*、chest_boat 等），供菜单与图形界面挑选图标 | R:code:assets/item_texture.json | A:顶层数组 | S:名称须与客户端贴图名一致；此处只是名字清单，缺项会让对应图标显示为空
 item_texture.json[FC5T]: F:原版物品名→textures/items/* 贴图路径映射，供建造菜单显示物品图标 | R:code:assets/icons.json | A:顶层键值 | S:值不带 .png 且指向原版贴图；补图标需同时登记 icons.json
@@ -56,10 +56,10 @@ permission.default.json[FC3T]: F:权限默认模板，内容为空数组，表�
 userlist.default.json[FC3T]: F:userlist.json 的默认模板（空 list），首启复制到 config/ 供 customize 权限判定 | R:code:assets/permission.default.json | A:list | S:运行时文件在 config/ 下；改模板只影响新装，老服已有 userlist 不会被覆盖
 
 ===E:/code/LL3/Plugins/CALL/assets/lang/===
-en_US.lang[SL7L]: F:英文语言表：物品、方块、界面、命令、保存格式选项与优缺点说明及帮助文本 | R:code:assets/lang/zh_CN.lang | A:item.* / dynamic.SaveForm.* / help.* | S:四套语言键集须对齐，缺键直接回退为原始键名
-ru_RU.lang[SL6L]: F:俄文语言表：键集与中文表对齐，含保存格式选项与优缺点说明 | R:code:assets/lang/zh_CN.lang | A:item.* / dynamic.SaveForm.* / help.* | S:新增键时四套都要补，否则该语言下显示原始键名
-zh_CN.lang[SL8L]: F:简体中文语言表主口径：物品名、命令回显、保存表单格式选项与优缺点说明、结构详情格式显示 | R:code:assets/lang/en_US.lang | A:item.* / dynamic.SaveForm.* / dynamic.StructureForm.* | S:是其余语言的对照基准；新增键先落这里再补其它三套
-zh_TW.lang[SL6L]: F:繁体中文语言表：与简体表键集对齐，含保存格式选项与优缺点说明 | R:code:assets/lang/zh_CN.lang | A:item.* / dynamic.SaveForm.* / help.* | S:用词按台服用语，新增键四套须同步
+en_US.lang[SL7L]: F:英文语言表：物品、方块、界面、命令、保存格式、无预览粘贴开关与拦截提示及帮助文本 | R:code:assets/lang/zh_CN.lang | A:item.* / dynamic.SaveForm.* / dynamic.SettingForm.* / dynamic.ToolOperation.* | S:四套语言键集须对齐，缺键直接回退为原始键名
+ru_RU.lang[SL6L]: F:俄文语言表：键集与中文表对齐，含保存格式说明、无预览粘贴开关与拦截提示 | R:code:assets/lang/zh_CN.lang | A:item.* / dynamic.SaveForm.* / dynamic.SettingForm.* / dynamic.ToolOperation.* | S:新增键时四套都要补，否则该语言下显示原始键名
+zh_CN.lang[SL8L]: F:简体中文语言表主口径：物品名、命令回显、保存表单、无预览粘贴开关与粘贴魔杖防误触提示 | R:code:assets/lang/en_US.lang | A:item.* / dynamic.SaveForm.* / dynamic.SettingForm.* / dynamic.ToolOperation.* | S:是其余语言的对照基准；新增键先落这里再补其它三套
+zh_TW.lang[SL6L]: F:繁体中文语言表：与简体表键集对齐，含保存格式说明、无预览粘贴开关与拦截提示 | R:code:assets/lang/zh_CN.lang | A:item.* / dynamic.SaveForm.* / dynamic.SettingForm.* / dynamic.ToolOperation.* | S:用词按台服用语，新增键四套须同步
 
 ===E:/code/LL3/Plugins/CALL/cli/===
 CALL-CLI.sln[XV4T]: F:CALL-CLI 的 VS 解决方案：单项目 net9.0，Debug/Release Any CPU | R:code:cli/CALL-CLI/CALL-CLI.csproj | A:Project(...) = "CALL-CLI" | S:仅服务 IDE，构建与发版走 csproj 和 dotnet publish；移动项目文件要同步此路径
@@ -91,7 +91,7 @@ index.ts[EG8T]: F:插件入口：注册 onServerStarted，服务器启动后调�
 ===E:/code/LL3/Plugins/CALL/core/src/===
 Activity.ts[AD7T]: F:玩家生命周期编排：创建/开始/停止/销毁时恢复选区显示、清定时器、释放高亮，并按设置决定是否保留撤销与剪贴板 | R:code:core/src/user/Players.ts,code:core/src/structure/AreaDisplayerService.ts | A:onDestroy | S:onDestroy 必须回收每玩家定时器与世界高亮，否则残留逻辑会对失效句柄持续运行
 CACommand.ts[CM9L]: F:指令入口：/ca 全部子命令，/ca save 支持可选格式枚举 sgpk|mcstructure，/ca export 支持 sgpk|mcstructure，reload 调 Config.reloadAll | R:code:core/src/common/Config.ts,code:core/src/structure/StructureOperation.ts | A:command_callback、command_consoleCallback、normalisePositions | S:日志不写 [CALL] 前缀（宿主已加）；save/export 枚举须与操作层对齐
-app.ts[AU9L]: F:插件入口：初始化、事件注册、指令注册、构建戳、启动日志输出 SGPK 线格式与 spec 版本（format: SGPK 1.1 / spec v1.2.0）与周期任务；切维度日志走 dbg | R:code:core/src/CACommand.ts,code:core/src/io/SgpkCodec.ts,code:core/src/user/ToolItems.ts | A:init、main、ListenerHandler | S:日志只写模块标签；调试信息走 util/Log 的 dbg
+app.ts[AU9L]: F:插件入口：启动前强校验 HologramLib 前置（缺失抛错中止）、初始化、事件/指令注册、构建戳、SGPK 版本日志与周期任务 | R:code:core/src/holo/HoloCompat.ts,code:core/src/CACommand.ts,code:core/src/io/SgpkCodec.ts | A:init、main、ListenerHandler | S:HologramLib 强校验必须在 main() 调用 init() 之前且在 try/catch 外抛错，防止已注册监听或吞错
 
 ===E:/code/LL3/Plugins/CALL/core/src/addon/===
 AddonInstaller.ts[IE7M]: F:内置包安装：拷贝 BP/RP、合并启用世界包列表、清除旧 texts/ 并维护 PACK_VERSION | R:code:core/src/common/Paths.ts | A:install、PACK_VERSION、enablePack、copyDir | S:copyDir 只增不删，删旧文件必须显式做
@@ -121,8 +121,8 @@ SafeArgs.ts[RS8M]: F:出站参数校验：血条颜色/百分比、消息类型�
 BlockView.ts[IB8L]: F:假方块视图：单格/批量/SNBT/方块实体下发与按玩家清理 | R:code:core/src/holo/Holo.ts,code:core/src/holo/HoloCompat.ts | A:set、clear、setBlockNbt、setBlockEntity、restore、restoreDetailed | S:状态必须走 SNBT，批量走 blockBatch*
 BossBar.ts[IM6M]: F:血条封装：创建、改标题、改进度、移除，只操作自己创建的 id | R:code:core/src/holo/Holo.ts | A:BossBar.add/remove | S:绝不调用 bossBarRemoveAll，那会清掉其他插件的血条
 FakeBlocks.ts[IR9M]: F:假方块批量适配：12KB 段预算打包、按真实方块还原并区分 restored/direct/skipped（含未加载与解析失败原因）、状态串键去引号与库计数解析 | R:code:holo/Holo.ts,code:structure/BatchSender.ts | A:packCells、restoreDetailed、isPackableId、unquoteStateKeys、parseStats | S:段预算必须远低于 16KB 传参上限；读不到的格子要按原因计数，不能一律静默跳过
-Holo.ts[IB9L]: F:库桥接：ll.import 调用、能力缓存与错误归类 | R:code:core/src/holo/HoloCompat.ts | A:call、available、status | S:调用前先判存在，失败不抛给上层
-HoloCompat.ts[IR8L]: F:库能力探测：按导出面判定 bridge/swing/fakeStates/batch/nearPass/nearBlockMode/fakeEntity/snbt 与可选 extraBlock，输出启动摘要与诊断 | R:code:core/src/holo/Holo.ts,code:core/src/holo/ExtraBlock.ts | A:HoloCaps、CAP_EXPORTS、status、probe、describe | S:能力判定只看导出是否存在不看版本号；extraBlock 走 ExtraBlock.available()
+Holo.ts[IB9S]: F:HologramLib 桥接：先以 ll.hasExported 验证再 ll.import、能力缓存与错误归类 | R:code:core/src/holo/HoloCompat.ts | A:resolve、available、bind、call、reload | S:LSE 的 ll.import 对不存在导出也返回桩函数，必须优先用 ll.hasExported 判真并在确认缺失时跳过 wrapper 兜底
+HoloCompat.ts[IR8M]: F:HologramLib 能力探测与启动强校验：按导出面判定能力，未安装/未加载时 requireInstalled 抛错并附 GitHub 链接 | R:code:core/src/holo/Holo.ts,code:core/src/holo/ExtraBlock.ts | A:HOLO_GITHUB_URL、status、requireInstalled、missingDependencyMessage、probe | S:能力判定只看导出是否存在不看版本号；requireInstalled 须同时校验 installed 与 caps.bridge
 ItemDisplay.ts[IM5S]: F:用 item display 做假方块预览：固定姿态参数并走无缝创建接口 | R:code:core/src/holo/Holo.ts | A:BLOCK_MODE、itemDisplayCreateSeamless | S:先创建再 SetMode 会重生显示并错位；坐标是底部中心，y 取整、x/z 取 +0.5
 Wireframe.ts[IU8M]: F:选区与预览线框：在客户端画 DebugShape，尺寸不变时用移动而非重建 | R:code:core/src/holo/HoloCompat.ts | A:Box、COLOR、PARK_DISTANCE | S:不要给形状设时长，旧实现在客户端留下过幽灵计时实体；标签总是原地改写
 PasteSync.ts[IR7S]: F:粘贴后客户端重画：优先从 Players.dataMap 枚举在线玩家，对半径内玩家先 blockFakeSetNbt 再 blockFakeSetBlockEntity，并分开统计在线/同维度/半径内/推送/失败 | R:code:holo/BlockView.ts,code:user/Players.ts | A:afterBlockEntity、stats | S:枚举优先用自家注册表（全局 getOnlinePlayers 曾返回 0），行尾标注 via=registry|api
@@ -199,7 +199,7 @@ NearWindow.ts[PD7T]: F:可穿窗口选择：按半径取最近格子、按数量
 ===E:/code/LL3/Plugins/CALL/core/src/temp/===
 Common.ts[CG3T]: F:通用小枚举：比较结果 Compare 与文件打开模式 FileMode | R:- | A:Compare | S:取值直接映射比较与 IO 语义（-1/0/1），不要重排枚值
 Constant.ts[CG5T]: F:全局常量：世界高度上下限、结构切片 64x64 上限、填充与显示阈值 | R:code:core/src/structure/Clipboard.ts | A:SPACE、STRUCTURE | S:结构 MAX_LENGTH=64 是平台硬限，切片命名与放置都依赖它
-Data.ts[DG5T]: F:玩家设置 Settings 与 defaultSettings 默认值，以及选区数组 Areas 类型 | R:code:core/src/user/CAPlayer.ts | A:Settings、defaultSettings | S:新增字段必须同时进 defaultSettings，否则老存档读出 undefined
+Data.ts[DG5T]: F:玩家设置 Settings 与 defaultSettings（含 pasteWithoutPreview 默认 false），以及选区数组 Areas 类型 | R:code:core/src/user/CAPlayer.ts | A:Settings、defaultSettings | S:新增字段必须同时进 defaultSettings，否则老存档读出 undefined
 Enums.ts[CG5T]: F:消息类型枚举：按 LSE 历史编号映射 TextPacketType，只提供命名常量 | R:code:core/src/util/Msg.ts | A:Enums.msg | S:历史 popup=4 与 BDS 的 3 不同，必须按名称引用，禁止写裸数字
 Pos.ts[CG2T]: F:坐标与维度类型别名：dimid 取 0|1|2，Pos = FloatPos|IntPos | R:code:core/src/common/Pos3.ts | A:- | S:维度只有三种，跨维度操作必须显式携带 dimid
 Tool.ts[CG2T]: F:工具触发类型枚举：RIGHT/LEFT 字符串值，供手势表使用 | R:code:core/src/structure/PreviewHud.ts | A:- | S:值是字符串而非数字，与事件回调的 button 字段直接比较
@@ -213,10 +213,11 @@ HelpOperation.ts[EU4T]: F:/ca help：读 config/help.json 生成帮助目录树�
 PermissionOperation.ts[EI7T]: F:/ca permission：在 customize 模式下增删查白名单并写回 userlist.json | R:code:core/src/common/Config.ts | A:check | S:非 customize 模式直接抛错，权限判定只认 Config 的 permission 值
 PlayerManager.ts[RU4T]: F:区块刷新：刷新单个玩家或同维度附近玩家的客户端区块 | R:code:core/src/temp/Constant.ts | A:refreshChunks、refreshPlayersChunks | S:只刷新客户端不加载服务端区块，附近半径取自 Constant.CHUNK
 Players.ts[CA9L]: F:玩家查询与指令分发：按名称/xuid 取玩家、跑指令与调试输出 | R:code:core/src/game/Cmd.ts | A:online、runAs、debug | S:失败日志用模块标签；调试执行走 [DBG]
-SettingsOperation.ts[EU7T]: F:/ca setting：读写玩家设置，禁止修改 enable、displayPos、area 三个受保护键 | R:code:core/src/temp/Data.ts | A:forbidModifyKeys | S:受保护键是防呆设计，放开会让启用开关与选区状态被脚本覆盖
+SettingsOperation.ts[EU7T]: F:/ca setting：读写玩家设置（白名单合并 defaultSettings），禁止修改 enable/displayPos/area，改动后立即持久化 | R:code:core/src/temp/Data.ts,code:core/src/user/CAPlayer.ts | A:forbidModifyKeys、get、set | S:修改成功后必须调用 caPlayer.persistSettings()；受保护键不得放开
 SwingWatcher.ts[SW8L]: F:挥动检测：swing 计数与"工具触发/放置"去重，避免重复触发 | R:code:core/src/holo/HoloCompat.ts | A:noteHandled、count、reset、statsOf | S:与 onDropItem/onTakeItem 联动，不要重复计数
-ToolItems.ts[AU8L]: F:内置工具物品与绑定维护：默认绑定合并、${posf} 迁移、清理非 call:* 绑定、调试输出 | R:code:core/src/holo/HoloCompat.ts,code:core/src/common/Config.ts | A:TOOL_IDS、migrateBindings、stripForeignBindings、healDefaultBindings、debug | S:只认 call:* 物品；原版物品绑定必须被清除而不是保留
-ToolOperation.ts[TU9L]: F:工具点击：绑定查找（两张表互为兜底）、命令翻译与执行、绑定/解绑与未绑定提示；点击调试走 [DBG] | R:code:core/src/user/ToolItems.ts | A:onClick、matchBinding、bind、unbind、warnUnbound | S:点方块=LEFT 表、点空气=RIGHT 表，CALL 工具必须互相兜底
+ToolItems.ts[AU8L]: F:内置工具物品与绑定维护：工具 lore（含粘贴魔杖防误触说明）、默认绑定合并、${posf} 迁移、清理非 call:* 绑定 | R:code:core/src/holo/HoloCompat.ts,code:core/src/common/Config.ts | A:TOOL、TOOL_SPECS、migrateBindings、healDefaultBindings、debug | S:只认 call:* 物品；原版物品绑定必须被清除而不是保留
+ToolOperation.ts[TU9L]: F:工具点击与粘贴防误触拦截：所有粘贴魔杖点击先经 tryPreviewPaste 校验（默认需先预览并在聊天栏提示），两张绑定表互为兜底 | R:code:core/src/user/ToolItems.ts,code:core/src/user/PasteGuard.ts | A:onAirClick、onClick、tryPreviewPaste、bind、unbind | S:点方块/点空气×左右键四路均走 tryPreviewPaste；防误触提示走 MsgType.RAW 聊天栏并复用 250ms 防抖
+PasteGuard.ts[DU6T]: F:粘贴魔杖防误触纯决策函数：有预览则确认预览，无预览仅在 pasteWithoutPreview===true 时直贴，否则拦截 | R:code:core/src/user/ToolOperation.ts | A:PasteWandAction、decidePasteWandAction | S:保持零 LSE 依赖以支持离线单测；未设置或 null/undefined 一律按 false 拦截
 
 ===E:/code/LL3/Plugins/CALL/core/src/util/===
 Common.ts[CG2T]: F:通用构造器类型别名 Constructor<T>，供 mixin 与反射式构造使用 | R:- | A:- | S:纯类型无运行时实现，改签名会影响所有依赖它的构造调用
@@ -238,7 +239,7 @@ Menu.ts[EU8T]: F:主菜单：按 options 路径分发到选区、操作、保存
 MenuOperation.ts[EU4T]: F:/ca menu 入口：把命令里的数字串解析成选项路径并打开主菜单 | R:code:core/src/view/Menu.ts | A:start | S:只解析数字，非数字片段被丢弃；缺 option 时按空路径进首页
 OperationForm.ts[EU8L]: F:建造操作表单：填充、替换、清除、复制、粘贴及参数（方块、半砖、是否含实体） | R:code:core/src/structure/BasicTranslOperation.ts | A:各操作分支 | S:参数最终由 Operation 层校验，表单层不得自写坐标取整逻辑
 SaveForm.ts[EU4T]: F:保存表单：校验选区后展示名称输入、存储格式下拉（默认按 defaultSaveFormat 选中 SGPK）及 SGPK/MCSTRUCTURE 优缺点对比说明 | R:code:core/src/structure/StructureOperation.ts,code:core/src/common/Config.ts | A:sendForm | S:无选区直接提示不进表单；提交命令携带显式格式词 sgpk|mcstructure
-SettingForm.ts[EU7L]: F:玩家设置表单：热键绑定、显示模式、预览批量、撤销与保存开关 | R:code:core/src/user/SettingsOperation.ts | A:绑定增删分支 | S:写绑定要按 itemType 加 button 组合覆盖，追加会让同一组合出现多条
+SettingForm.ts[EU7L]: F:玩家设置表单：热键绑定、显示模式、撤销/保存开关与「无预览粘贴」（pasteWithoutPreview）开关 | R:code:core/src/user/SettingsOperation.ts,code:core/src/temp/Data.ts | A:otherSettingForm、hotkeyKindForm | S:otherSettingForm 中 setArr 下标须与 addSwitch 顺序严格对应；写绑定按 itemType+button 覆盖
 ShapeForm.ts[EU5T]: F:形状包表单：列出已加载 shape 包并按索引选择放置 | R:code:core/src/plugin/ShapeService.ts | A:sendForm | S:包列表来自 PluginLoader.pluginsMap，未加载任何包时表单为空
 StructureForm.ts[EU6M]: F:结构管理表单：公开/私有列表显示格式徽标（[SGPK]/[MC]），详情页展示 id/格式/体积，支持载入/删除/公开切换 | R:code:core/src/structure/StructureOperation.ts,code:core/src/structure/NBTService.ts | A:quoteArg、sendForm、loadOpertionForm、publicForm、myForm | S:结构 id 可能含空格，拼命令前必须 quoteArg
 TutorailForm.ts[EU4T]: F:新手引导表单：读 config/help.json 逐级展示帮助条目 | R:code:core/src/user/HelpOperation.ts | A:构造函数读取 obj | S:帮助正文来自 config 下副本，文件缺失时引导为空且不报错
@@ -273,12 +274,12 @@ question.md[DG3L]: F:常见问题：菜单/工具获取、选区、导入导出�
 update.md[DG8L]: F:更新日志页：手动更新步骤与版本速览表 | R:code:CHANGELOG.md | A:如何更新与版本表 | S:版本表要随发版追加
 
 ===E:/code/LL3/Plugins/CALL/docs/user/===
-config.md[DG9L]: F:配置参考：分组说明 + 每键含义（含 defaultSaveFormat 默认 sgpk、说明内部快照固定 sgpk、升级自动重排版并备份） | R:code:assets/configs.default.jsonc | A:基础/结构/预览各表 | S:新增键必须同时进 check.jsonc 与模板，并让 check:docs 通过
+config.md[DG9S]: F:配置参考：分组说明 + 每键含义（含 defaultSaveFormat 与 default.pasteWithoutPreview 默认 false）、升级重排版 | R:code:assets/configs.default.jsonc | A:基础/结构/预览/新玩家默认设置各表 | S:新增键必须同时进 check.jsonc 与模板，并让 check:docs 通过
 format.md[SG6T]: F:文档格式约定：指令参数记法 param:type 与参数类型表 | R:code:docs/user/function/area.md | A:参数类型表 | S:全站命令示例按此记法书写，另立一套会让示例与实现脱节
-install.md[DG2L]: F:安装说明：环境要求（含 HologramLib 及其下载/仓库链接与发布包名）、前置库章节、安装步骤与验证 | R:code:docs/user/introduction.md,code:README.md | A:环境要求/前置库/安装步骤/首次启动 | S:前置库章节必须给出对应平台线的发布包名与 lip 命令
+install.md[DG5S]: F:安装说明：环境要求（注明 HologramLib 为必需前置，缺失将拒绝启动并抛错）、前置库章节与安装步骤 | R:code:docs/user/introduction.md,code:README.md | A:环境要求/前置库/安装步骤/验证 | S:前置库章节必须给出对应平台线的发布包名、GitHub 链接与 lip 命令
 introduction.md[DG1L]: F:插件介绍：环境要求表（BDS/LL/LSE/HologramLib）、能力概览与 1.x 差异 | R:code:README.md | A:运行环境与功能列表 | S:前置库 HologramLib 必列；版本号随发版更新
 migrate.md[DG2S]: F:升级指南：目录布局迁移、配置键变更与已知限制（含水方块变干，方块实体内容会保存） | R:code:docs/user/config.md | A:1.x/2.0→3.x→4.0.0 步骤 | S:autoUpdate 等已删键要在文中说明
-tools.md[DG8S]: F:工具物品说明：六个工具用法、预览三模式与靠近可穿（含状态方块与容器）、点击空气、结构存放 | R:code:docs/user/config.md,code:docs/user/known-limitations.md | A:工具表与各专题段 | S:靠近可穿覆盖带状态/方块实体格子，勿再写"不参与"
+tools.md[DG8M]: F:工具物品说明：六大工具用法（含粘贴魔杖默认需先预览防误触及无预览粘贴开关）、预览三模式与靠近可穿 | R:code:docs/user/config.md,code:docs/user/known-limitations.md | A:工具表、预览流程与各专题段 | S:靠近可穿覆盖带状态/方块实体格子，勿再写不参与；确认粘贴入口为粘贴魔杖而非潜行右键
 known-limitations.md[SG9T]: F:已知限制总表：画/展示框、方块实体（完整保留）、含水方块（SGPK 已无损存储，写回依赖可选 C++ 桥接）、规模上限与区块加载 | R:code:docs/dev/extra-block-bridge.md,code:docs/user/tools.md | A:各限制分节 | S:与实测一致；容器与含水层采集均已由 live 用例钉住
 
 ===E:/code/LL3/Plugins/CALL/docs/user/function/===
