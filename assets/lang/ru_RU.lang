@@ -592,6 +592,7 @@ dynamic.StructureForm.loadOpertionForm.s7=(MT)Целое число (разде�
 dynamic.StructureForm.loadOpertionForm.s8=(MT)Угол поворота (по часовой стрелке)
 dynamic.StructureForm.loadOpertionForm.s9=(MT)Зеркало
 dynamic.StructureForm.loadOpertionForm.s10=(MT)Примечание. Когда вращение зеркала существует одновременно, сначала зеркально отразите, а затем поверните
+dynamic.StructureForm.loadOpertionForm.previewFirst=Сначала предпросмотр (настройка и вставка жезлами)
 dynamic.StructureForm.publicForm.s11=(MT)Общедоступная структура
 dynamic.StructureForm.publicForm.s12=(MT)Вернуться на предыдущий уровень
 dynamic.StructureForm.publicForm.s13=(MT)Имя: %s Автор: %s\nid: %s

@@ -58,7 +58,8 @@
 
 | 指令 | 作用 |
 |---|---|
-| `/ca preview set [x y z]` | 设落点（不给坐标就用脚下） |
+| `/ca preview load <id> [x y z] [角度] [镜像]` | 预览已保存或公共结构（不覆盖剪贴板，可用预览/调整/粘贴魔杖微调并落地） |
+| `/ca preview set [x y z]` | 设落点（不给坐标就用脚下；已保存结构预览中同样保持该结构） |
 | `/ca preview rotate` | 旋转 90° |
 | `/ca preview mirror` | 切换镜像：none → x → z → xz |
 | `/ca preview pivot [inplace\|anchor]` | 旋转基准：原地（默认）/ 绕落点（框转到相邻象限） |

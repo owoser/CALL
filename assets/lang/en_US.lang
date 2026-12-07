@@ -594,6 +594,7 @@ dynamic.StructureForm.loadOpertionForm.s7=(MT)Integer (separated by spaces)
 dynamic.StructureForm.loadOpertionForm.s8=(MT)Rotation angle (clockwise)
 dynamic.StructureForm.loadOpertionForm.s9=(MT)Mirror
 dynamic.StructureForm.loadOpertionForm.s10=(MT)Note: When mirror rotation exists at the same time, mirror first and then rotate
+dynamic.StructureForm.loadOpertionForm.previewFirst=Preview before pasting (adjust & paste with wands)
 dynamic.StructureForm.publicForm.s11=(MT)Public Structure
 dynamic.StructureForm.publicForm.s12=(MT)Back to previous level
 dynamic.StructureForm.publicForm.s13=(MT)Name: %s Author: %s\nid: %s

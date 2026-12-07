@@ -160,7 +160,7 @@ test('moving a preview keeps its cells (no rebuild, no stale cleanup)', () => {
         'only cells the inherited ledger covers may have their cleanup dropped');
     assert.ok(scene.includes('carried?.applied ?? new Map()'),
         'the new scene must start from the inherited ledger');
-    assert.ok(scene.includes('canMove(xuid: string): boolean'), 'PreviewScene needs canMove()');
+    assert.ok(scene.includes('canMove(xuid: string'), 'PreviewScene needs canMove()');
 });
 
 test('block entities ride along with the paste', () => {

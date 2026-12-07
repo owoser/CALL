@@ -77,6 +77,8 @@ interface SliceRef {
 interface Scene extends GhostLedger {
     /** Owner, so the per-cell pump can be scheduled from inside submitSets. */
     xuid: string;
+    /** Identity of the preview source ("clipboard" or "saved:<id>:<sliceSid>"). */
+    sourceKey: string;
     anchor: Pos3;
     size: [number, number, number];
     degrees: Degrees;
@@ -513,15 +515,21 @@ export const PreviewScene = {
      * makes lazy mode possible: a 200x100x200 clipboard is millions of cells but the slice list
      * is a few dozen rectangles.
      */
-    gatherInfo(xuid: string): { size: [number, number, number]; slices: SliceRef[]; cells: number; error?: string } {
-        const data = StructureService.getData(xuid) as any;
-        const complex = data?.copy ?? {};
+    gatherInfo(
+        xuid: string,
+        complexOverride?: Record<string, any>
+    ): { size: [number, number, number]; slices: SliceRef[]; cells: number; error?: string } {
+        const complex = complexOverride ?? ((StructureService.getData(xuid) as any)?.copy ?? {});
         const sids = Object.keys(complex);
         const empty: [number, number, number] = [1, 1, 1];
-        if (sids.length === 0) return { size: empty, slices: [], cells: 0, error: "剪贴板是空的" };
+        if (sids.length === 0) {
+            return { size: empty, slices: [], cells: 0, error: complexOverride != null ? "结构为空" : "剪贴板是空的" };
+        }
 
         const box = clipboardBox(complex);
-        if (box == null) return { size: empty, slices: [], cells: 0, error: "剪贴板是空的" };
+        if (box == null) {
+            return { size: empty, slices: [], cells: 0, error: complexOverride != null ? "结构尺寸无效" : "剪贴板是空的" };
+        }
         const min = box.min;
         const size: [number, number, number] = [box.size.x, box.size.y, box.size.z];
         const slices: SliceRef[] = [];
@@ -537,15 +545,16 @@ export const PreviewScene = {
             area.end.y -= min.y;
             area.end.z -= min.z;
 
+            const sliceSid = StructureStore.sliceSidOf(structid);
             const isSingleSgpk = entry?.format === "sgpk"
-                || StructureStore.formatOf(structid) === "sgpk"
-                || NBTService.formatOf(structid) === "sgpk";
+                || StructureStore.formatOf(sliceSid) === "sgpk"
+                || NBTService.formatOf(sliceSid) === "sgpk";
             const chunks = new Structure(area).getAreas();
             if (isSingleSgpk && chunks.length === 1 && chunks[0].length === 1) {
                 const chunk = chunks[0][0];
                 slices.push({
-                    sid: structid,
-                    key: structid + ":0_0",
+                    sid: sliceSid,
+                    key: sliceSid + ":0_0",
                     origin: [chunk.start.x, chunk.start.y, chunk.start.z],
                     x0: chunk.start.x,
                     z0: chunk.start.z,
@@ -560,8 +569,8 @@ export const PreviewScene = {
                         const w = chunk.end.x - chunk.start.x + 1;
                         const d = chunk.end.z - chunk.start.z + 1;
                         slices.push({
-                            sid: isSingleSgpk ? structid : structid + "_" + ix + "_" + iz,
-                            key: structid + ":" + ix + "_" + iz,
+                            sid: isSingleSgpk ? sliceSid : sliceSid + "_" + ix + "_" + iz,
+                            key: sliceSid + ":" + ix + "_" + iz,
                             origin: [chunk.start.x, chunk.start.y, chunk.start.z],
                             x0: chunk.start.x,
                             z0: chunk.start.z,
@@ -614,7 +623,9 @@ export const PreviewScene = {
         anchor: Pos3,
         degrees: Degrees,
         mirror: MirrorMode,
-        pivot: PivotMode = "inplace"
+        pivot: PivotMode = "inplace",
+        complexOverride?: Record<string, any>,
+        sourceKey: string = "clipboard"
     ): BuildResult {
         const xuid = caPlayer.xuid;
         const realName = String(caPlayer.$?.realName ?? "");
@@ -661,13 +672,14 @@ export const PreviewScene = {
             return giveUp({ ok: false, blocks: 0, visible: 0, truncated: false, reason: "无法解析玩家名" });
         }
 
-        const info = PreviewScene.gatherInfo(xuid);
+        const info = PreviewScene.gatherInfo(xuid, complexOverride);
         if (info.error != null) {
             return giveUp({ ok: false, blocks: 0, visible: 0, truncated: false, reason: info.error });
         }
 
         const scene: Scene = {
             xuid,
+            sourceKey,
             anchor,
             size: info.size,
             degrees,
@@ -1468,10 +1480,11 @@ export const PreviewScene = {
      * used to punch holes into a freshly moved preview. Moving diffs against the applied cells
      * instead - but only when the clipboard behind the scene is still the same one.
      */
-    canMove(xuid: string): boolean {
+    canMove(xuid: string, complexOverride?: Record<string, any>, sourceKey: string = "clipboard"): boolean {
         const scene = scenes.get(xuid);
         if (scene == null) return false;
-        const info = PreviewScene.gatherInfo(xuid);
+        if (scene.sourceKey !== sourceKey) return false;
+        const info = PreviewScene.gatherInfo(xuid, complexOverride);
         if (info.error != null) return false;
         const before = scene.slices.map((s) => s.sid).join("|");
         const now = info.slices.map((s) => s.sid).join("|");

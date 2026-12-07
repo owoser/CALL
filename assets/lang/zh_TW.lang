@@ -592,6 +592,7 @@ dynamic.StructureForm.loadOpertionForm.s7=(MT)整數(空格分割)
 dynamic.StructureForm.loadOpertionForm.s8=(MT)旋轉角度(順時針)
 dynamic.StructureForm.loadOpertionForm.s9=(MT)鏡像
 dynamic.StructureForm.loadOpertionForm.s10=(MT)注：鏡像旋轉同時存在時，先鏡像再旋轉
+dynamic.StructureForm.loadOpertionForm.previewFirst=先預覽再貼上（可用預覽/調整/貼上魔杖微調）
 dynamic.StructureForm.publicForm.s11=(MT)公開的結構
 dynamic.StructureForm.publicForm.s12=(MT)返回上一級
 dynamic.StructureForm.publicForm.s13=(MT)名稱: %s 作者: %s\nid: %s

@@ -2584,6 +2584,109 @@ async function runSuite() {
         return "blocked (chat RAW) when OFF; direct paste dispatched when ON";
     });
 
+    // --- Saved structure preview -> move -> rotate -> nudge -> paste wand confirm -> undo ---
+    await checkAsync("ca.previewLoadSaved", async () => {
+        const PreviewOperation = require(path.join(M.root, "core", "src", "structure", "PreviewOperation.js")).default;
+        const dirOf = (stStr) => { const m = /"weirdo_direction"=(\d+)/.exec(String(stStr)); return m ? Number(m[1]) : -1; };
+        const fp = fakePlayer(sim);
+        const src = spot(50);
+        const p0 = spot(51);
+        const dstBase = spot(52);
+        const dst = { x: dstBase.x + 1, y: dstBase.y, z: dstBase.z };
+
+        // 1. Build a 3x2x2 asymmetric structure and save as private .sgpk
+        fillBox(src.x, src.y - 1, src.z, 3, 1, 2, "minecraft:stone");
+        fillBox(src.x, src.y, src.z, 3, 2, 2, "minecraft:air");
+        mc.setBlock(src.x, src.y, src.z, DIM, "minecraft:diamond_block", 0);
+        mc.setBlock(src.x + 2, src.y, src.z + 1, DIM, "minecraft:gold_block", 0);
+        mc.setBlock(src.x + 1, src.y, src.z, DIM, "minecraft:oak_stairs", 0);
+        const dir0 = dirOf(statesOf(mc.getBlock(src.x + 1, src.y, src.z, DIM)));
+
+        const area = new M.Area3(
+            new M.Pos3(src.x, src.y, src.z, DIM),
+            new M.Pos3(src.x + 2, src.y + 1, src.z + 1, DIM)
+        );
+        const st = new M.Structure(area, "calltest_pvload", false, "sgpk");
+        let savedId = null;
+        await M.StructureService.save(fp, st, 0, 1, (sid, sdata) => {
+            savedId = sid;
+            sdata.saveList[sid] = st;
+            M.Config.set(M.Config.STRUCTURES, "private." + fp.xuid, sdata);
+        }, "save", "sgpk");
+        assert(savedId != null, "save returned null id");
+
+        // 2. Empty clipboard: saved-structure preview MUST work with empty clipboard
+        M.StructureService.clearCopy(fp);
+        assert(Object.keys(M.StructureService.getData(fp.xuid).copy).length === 0, "clipboard not empty");
+
+        // Prepare destination with dirt so we verify both placement and undo
+        fillBox(dst.x - 2, dst.y - 1, dst.z - 2, 8, 1, 8, "minecraft:stone");
+        fillBox(dst.x - 1, dst.y, dst.z - 1, 6, 3, 6, "minecraft:dirt");
+
+        const out = { ok: [], err: [], success(m) { this.ok.push(String(m)); }, error(m) { this.err.push(String(m)); } };
+        try {
+            // 3. Open saved-structure preview at p0
+            PreviewOperation.load(out, fp, {
+                id: savedId,
+                IntPos: new IntPos(p0.x, p0.y, p0.z, DIM),
+                Degrees: "0_degrees",
+                Mirror: "none",
+            });
+            assert(out.err.length === 0, "preview load failed: " + out.err.join("; "));
+            assert(PreviewOperation.has(fp.xuid), "preview not active after load");
+
+            // 4. Preview wand left-click move -> dstBase (must keep saved structure even though clipboard is empty!)
+            PreviewOperation.move(out, fp, { IntPos: new IntPos(dstBase.x, dstBase.y, dstBase.z, DIM) });
+            assert(out.err.length === 0, "preview move failed: " + out.err.join("; "));
+            assert(PreviewOperation.has(fp.xuid), "preview lost after move");
+
+            // 5. Preview wand right-click rotate 90 deg + adjust wand nudge (+1, 0, 0)
+            PreviewOperation.rotate(out, fp);
+            PreviewOperation.nudge(out, fp, 1, 0, 0);
+            assert(out.err.length === 0, "rotate/nudge failed: " + out.err.join("; "));
+
+            // 6. Paste wand confirm -> writes at dstBase + (1,0,0) rotated 90 deg and auto-closes preview
+            await PreviewOperation.confirm(out, fp);
+            assert(!PreviewOperation.has(fp.xuid), "preview should auto-close after confirm");
+
+            // Wait for async undoSave + load traversal to land blocks
+            const deadline = Date.now() + 20000;
+            while (Date.now() < deadline) {
+                if (blockTypeAt(dst.x + 1, dst.y, dst.z) === "minecraft:diamond_block"
+                    && blockTypeAt(dst.x, dst.y, dst.z + 2) === "minecraft:gold_block") {
+                    break;
+                }
+                await new Promise((r) => setTimeout(r, 150));
+            }
+            assert(blockTypeAt(dst.x + 1, dst.y, dst.z) === "minecraft:diamond_block", "rotated diamond block missing at dst");
+            assert(blockTypeAt(dst.x, dst.y, dst.z + 2) === "minecraft:gold_block", "rotated gold block missing at dst");
+            const st90 = mc.getBlock(dst.x + 1, dst.y, dst.z + 1, DIM);
+            assert(String(st90.type) === "minecraft:oak_stairs", "rotated stairs missing");
+            const wantDir = { 0: 2, 2: 1, 1: 3, 3: 0 }[dir0];
+            assert(dirOf(statesOf(st90)) === wantDir, "rotated stairs dir mismatch");
+
+            // Clipboard must remain untouched (empty)
+            assert(Object.keys(M.StructureService.getData(fp.xuid).copy).length === 0, "clipboard was polluted!");
+
+            // 7. Undo restores original dirt
+            await new Promise((resolve, reject) => {
+                M.StructureService.undoPop(fp, resolve);
+                setTimeout(() => reject(new Error("undoPop timed out")), 30000);
+            });
+            assert(blockTypeAt(dst.x + 1, dst.y, dst.z) === "minecraft:dirt", "undo did not restore diamond cell");
+            assert(blockTypeAt(dst.x, dst.y, dst.z + 2) === "minecraft:dirt", "undo did not restore gold cell");
+        } finally {
+            PreviewOperation.cancelFor(fp.xuid);
+            const sdata = M.StructureService.getData(fp.xuid);
+            if (savedId != null && sdata && sdata.saveList) {
+                delete sdata.saveList[savedId];
+                M.Config.set(M.Config.STRUCTURES, "private." + fp.xuid, sdata);
+            }
+            M.StructureService.delete(fp, savedId, st);
+        }
+        return "empty clipboard -> preview load(.sgpk) -> move -> rotate90 -> nudge -> confirm -> undo exact";
+    });
+
 }
 
 function finish() {

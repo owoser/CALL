@@ -592,6 +592,7 @@ dynamic.StructureForm.loadOpertionForm.s7=整数(空格分割)
 dynamic.StructureForm.loadOpertionForm.s8=旋转角度(顺时针)
 dynamic.StructureForm.loadOpertionForm.s9=镜像
 dynamic.StructureForm.loadOpertionForm.s10=注：镜像旋转同时存在时，先镜像再旋转
+dynamic.StructureForm.loadOpertionForm.previewFirst=先预览再粘贴（可用预览/调整/粘贴魔杖微调）
 dynamic.StructureForm.publicForm.s11=公开的结构
 dynamic.StructureForm.publicForm.s12=返回上一级
 dynamic.StructureForm.publicForm.s13=名称: %s 作者: %s\nid: %s

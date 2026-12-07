@@ -162,6 +162,33 @@ export default class StructureOperation {
         });
     }
 
+    /**
+     * Resolve any saved or public structure id into its canonical metadata and slice id.
+     * Shared by `/ca load` and `/ca preview load`.
+     */
+    public static resolveStructure(
+        id: string,
+        caPlayer: CAPlayer
+    ): { structid: string; sliceSid: string; structure: Structure } {
+        const r = StructureOperation.findId(id, caPlayer);
+        // getStructureById knows all three homes: own saves, the published registry and the
+        // folders under data/nbt/public/. Looking only at saveList is what produced
+        // "Cannot read properties of null (reading 'area')" for a public folder.
+        let structure = StructureService.getStructureById(caPlayer, r.structid);
+        if (structure == null) {
+            const st = Config.get(Config.STRUCTURES, `private.${r.xuid}.saveList.${r.structid}`);
+            if (st == null) {
+                throw new Error("找不到结构：" + id + "（私有结构用 id，公共结构用文件夹名）");
+            }
+            structure = new Structure(st.area, st.name, st.isPublic, st.format);
+        }
+        return {
+            structid: r.structid,
+            sliceSid: StructureStore.sliceSidOf(r.structid),
+            structure,
+        };
+    }
+
     public static load(
         output: CommandOutput,
         caPlayer: CAPlayer,
@@ -787,6 +814,85 @@ export default class StructureOperation {
                 });
             }
         );
+    }
+
+    /**
+     * Load a saved or public structure at the previewed position, rotation, mirror, and pivot.
+     * Captures the exact rotated undo snapshot before writing so /ca undo restores cleanly.
+     */
+    public static loadTransformed(
+        output: CommandOutput,
+        caPlayer: CAPlayer,
+        structid: string,
+        structure: Structure,
+        pos: Pos3,
+        mirror: MirrorMode,
+        degrees: Degrees,
+        pivot: PivotMode = "inplace"
+    ) {
+        const player = caPlayer.$;
+        // Re-resolve so public folder store mappings stay warm even if another folder was scanned.
+        let resolved = structure;
+        try {
+            const fresh = StructureService.getStructureById(caPlayer, structid);
+            if (fresh != null) resolved = fresh;
+        } catch {
+            // keep the resolved metadata from preview time
+        }
+        const box = rotatedUnion({ st: resolved }, pos, degrees, mirror, pivot);
+        if (box == null) {
+            throw new Error("无法计算粘贴目标区域");
+        }
+        const targetArea = new Area3(
+            new Pos3(box.x1, box.y1, box.z1, pos.dimid),
+            new Pos3(box.x2, box.y2, box.z2, pos.dimid)
+        );
+        StructureOperation.checkTargetStruct(targetArea, pos, caPlayer);
+        const undoStructs = rotatedTargetAreas({ st: resolved }, pos, degrees, mirror, pivot).map(
+            (a) => new Structure(StructureOperation.areaOf(a, pos.dimid))
+        );
+        StructureOperation.setDimid({ st: resolved }, pos.dimid);
+        StructureService.undoSave(caPlayer, undoStructs, () => {
+            StructureService.load(
+                caPlayer,
+                resolved,
+                structid,
+                pos,
+                0,
+                1,
+                mirror,
+                degreesName(degrees),
+                false,
+                true,
+                false,
+                100,
+                "",
+                (failed: number) => {
+                    const failedSlices = Number(failed) || 0;
+                    if (failedSlices > 0) {
+                        tell(online(player.xuid), StrFactory.cmdErr(
+                            "加载失败：" + failedSlices + " 段切片没有读出来（结构：" + resolved.name + "，id: " + structid + "，路径: " +
+                            StructureStore.absDir(StructureStore.sliceSidOf(structid)) + "）"
+                        ), MsgType.RAW);
+                        return;
+                    }
+                    tell(online(player.xuid), StrFactory.cmdSuccess(
+                        Tr._(
+                            player.langCode,
+                            "dynamic.StructureOperation.load.s5",
+                            resolved.name,
+                            pos.floor(),
+                            structid,
+                            targetArea
+                        )
+                    ), MsgType.RAW);
+                },
+                null,
+                pivot
+            ).catch((e) => {
+                tell(online(player.xuid), StrFactory.cmdErr(describeError(e)), MsgType.RAW);
+            });
+        });
     }
 
     public static getUndoSize(xuid: string) {

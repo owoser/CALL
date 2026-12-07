@@ -231,6 +231,18 @@ export default class CACommand {
             "mirror_opt",
         ]);
 
+        // preview load <id> [x y z] [degrees] [mirror] (reuses load's params)
+        cmd.setEnum("pv_load", ["load", "ld"]);
+        cmd.mandatory("enum_1", ParamType.Enum, "pv_load", "pv_load_man", 1);
+        cmd.overload([
+            "preview_man",
+            "pv_load_man",
+            "id_man",
+            "intPos_opt",
+            "degrees_opt",
+            "mirror_opt",
+        ]);
+
         //delete
         cmd.setEnum("delete", ["delete", "de"]);
         cmd.mandatory("action", ParamType.Enum, "delete", "delete_man", 1);
@@ -601,6 +613,10 @@ export default class CACommand {
             case "preview":
             case "pv":
                 switch (res.enum_1) {
+                    case "load":
+                    case "ld":
+                        PreviewOperation.load(output, caPlayer, res);
+                        return;
                     case "set":
                     case "se":
                         PreviewOperation.set(output, caPlayer, res);
@@ -682,7 +698,7 @@ export default class CACommand {
                         PreviewOperation.barClear(output, caPlayer);
                         return;
                 }
-                output.error("用法: /ca preview set|click|move|rotate|mirror|confirm|cancel|mode|calib|info");
+                output.error("用法: /ca preview load|set|click|move|rotate|mirror|confirm|cancel|mode|calib|info");
                 return;
             case "tools":
             case "tl":

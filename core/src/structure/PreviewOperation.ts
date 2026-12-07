@@ -6,6 +6,15 @@ import ItemDisplay from "../holo/ItemDisplay";
 import StructureService from "./StructureService";
 import StructureOperation from "./StructureOperation";
 import { Box, Degrees, MirrorMode, PivotMode, rotatedUnion } from "./Rotate";
+import {
+    PreviewSource,
+    complexOfSource,
+    parsePreviewDegrees,
+    parsePreviewMirror,
+    resolveNextSource,
+    sourceKeyOf,
+    sourceTitleOf,
+} from "./PreviewSource";
 import CAPlayer from "../user/CAPlayer";
 import { Pos3 as Pos3Type } from "../common/Pos3";
 import { MsgType, online, tell } from "../util/Msg";
@@ -42,6 +51,8 @@ import {
  */
 
 interface PreviewState {
+    /** What is being previewed: the player's clipboard or a saved/public structure. */
+    source: PreviewSource;
     pos: Pos3Type;
     /** Manual nudge on top of pos; the ghost AND the paste use pos + offset. */
     offset: { x: number; y: number; z: number };
@@ -325,14 +336,18 @@ function label(st: PreviewState, box: Box): string {
     const nudge = st.offset.x !== 0 || st.offset.y !== 0 || st.offset.z !== 0
         ? " §7偏移 §f" + st.offset.x + "/" + st.offset.y + "/" + st.offset.z
         : "";
-    return "§b预览 §7旋转 §f" + st.degrees + "° §7镜像 §f" + st.mirror + pivot + nudge +
+    return sourceTitleOf(st.source) + " §7旋转 §f" + st.degrees + "° §7镜像 §f" + st.mirror + pivot + nudge +
         "§7 · §f" + w + "§7×§f" + h + "§7×§f" + d;
+}
+
+function complexFor(caPlayer: CAPlayer, st: PreviewState): Record<string, any> {
+    const data = StructureService.getData(caPlayer.xuid) as any;
+    return complexOfSource(st.source, data?.copy);
 }
 
 export default class PreviewOperation {
     private static render(caPlayer: CAPlayer, st: PreviewState): boolean {
-        const data = StructureService.getData(caPlayer.xuid);
-        const complex = (data as any)?.copy ?? {};
+        const complex = complexFor(caPlayer, st);
         if (Object.keys(complex).length === 0) return false;
 
         const box = rotatedUnion(complex, anchorOf(st), st.degrees, st.mirror, st.pivot);
@@ -361,7 +376,15 @@ export default class PreviewOperation {
             return null;
         }
         if (rebuild) {
-            const result = PreviewScene.build(caPlayer, anchorOf(st), st.degrees, st.mirror, st.pivot);
+            const result = PreviewScene.build(
+                caPlayer,
+                anchorOf(st),
+                st.degrees,
+                st.mirror,
+                st.pivot,
+                complexFor(caPlayer, st),
+                sourceKeyOf(st.source)
+            );
             return result;
         }
         PreviewScene.rotate(caPlayer, st.degrees, st.mirror, st.pivot);
@@ -386,28 +409,88 @@ export default class PreviewOperation {
         hudTick();
     }
 
-    /** Set (or move) the preview anchor. */
+    /**
+     * Start a preview for a saved or public structure (`/ca preview load <id> [x y z] [degrees] [mirror]`).
+     * Does NOT touch the player's clipboard; all preview/adjust/paste wands operate on it seamlessly.
+     */
+    public static load(
+        output: any,
+        caPlayer: CAPlayer,
+        res: { id?: string; IntPos?: any; Degrees?: string; Mirror?: string }
+    ): void {
+        if (res?.id == null || String(res.id).trim() === "") {
+            output.error("用法: /ca preview load <结构id> [x y z] [旋转角度] [镜像]");
+            return;
+        }
+        let resolved: { structid: string; sliceSid: string; structure: any };
+        try {
+            resolved = StructureOperation.resolveStructure(String(res.id), caPlayer);
+        } catch (e) {
+            output.error(describeError(e));
+            return;
+        }
+        const source: PreviewSource = {
+            kind: "saved",
+            structid: resolved.structid,
+            sliceSid: resolved.sliceSid,
+            structure: resolved.structure,
+            label: String(resolved.structure?.name || resolved.structid),
+        };
+        const degrees = parsePreviewDegrees(res.Degrees);
+        const mirror = parsePreviewMirror(res.Mirror);
+        PreviewOperation.openWithSource(output, caPlayer, res?.IntPos, source, degrees, mirror);
+    }
+
+    /** Set (or move) the preview anchor. Keeps the active saved-structure source when moving. */
     public static set(output: any, caPlayer: CAPlayer, res: { IntPos?: any }): void {
+        const prev = states.get(caPlayer.xuid);
+        const source = resolveNextSource(undefined, prev?.source);
+        PreviewOperation.openWithSource(
+            output,
+            caPlayer,
+            res?.IntPos,
+            source,
+            prev?.degrees ?? 0,
+            prev?.mirror ?? "none",
+            prev?.pivot ?? defaultPivot()
+        );
+    }
+
+    private static openWithSource(
+        output: any,
+        caPlayer: CAPlayer,
+        rawPos: any,
+        source: PreviewSource,
+        degrees: Degrees,
+        mirror: MirrorMode,
+        pivot: PivotMode = defaultPivot()
+    ): void {
         const data = StructureService.getData(caPlayer.xuid) as any;
-        if (Object.keys(data?.copy ?? {}).length === 0) {
-            output.error("剪贴板是空的：先用复制魔杖复制一个选区");
+        const complex = complexOfSource(source, data?.copy);
+        if (Object.keys(complex).length === 0) {
+            output.error(
+                source.kind === "saved"
+                    ? "无法读取该结构，请检查结构文件是否存在"
+                    : "剪贴板是空的：先用复制魔杖复制一个选区"
+            );
             return;
         }
 
-        const pos = res?.IntPos != null
-            ? Pos3.fromPos(res.IntPos)
+        const pos = rawPos != null
+            ? Pos3.fromPos(rawPos)
             : Pos3.fromPos(caPlayer.$.pos).calibration().floor();
 
         const prev = states.get(caPlayer.xuid);
-        // Moving the preview replaces the state object; its auto-cancel timer must go with it.
+        // Moving / replacing the preview replaces the state object; its auto-cancel timer must go with it.
         if (prev != null) clearTimer(prev);
         const st: PreviewState = {
+            source,
             pos,
             // a fresh anchor means a fresh nudge: the offset belongs to the old placement
             offset: { x: 0, y: 0, z: 0 },
-            degrees: prev?.degrees ?? 0,
-            mirror: prev?.mirror ?? "none",
-            pivot: prev?.pivot ?? defaultPivot(),
+            degrees,
+            mirror,
+            pivot,
             timer: null,
             deadline: 0,
             barId: null,
@@ -426,16 +509,18 @@ export default class PreviewOperation {
             return;
         }
 
-        // Moving an existing preview keeps its cells: rebuilding would tear the old scene down,
-        // and that cleanup runs asynchronously and erased the cells the new scene had just
-        // drawn (the "left click leaves holes" report).
-        const canMove = PreviewScene.canMove(caPlayer.xuid);
+        // Moving an existing preview of the SAME source keeps its cells: rebuilding would tear the
+        // old scene down asynchronously and erase freshly drawn cells.
+        const key = sourceKeyOf(source);
+        const canMove = PreviewScene.canMove(caPlayer.xuid, complex, key);
         const scene = canMove
             ? (PreviewScene.move(caPlayer, pos, st.degrees, st.mirror, st.pivot) ? null : PreviewOperation.syncScene(caPlayer, st, true))
             : PreviewOperation.syncScene(caPlayer, st, true);
         PreviewOperation.arm(caPlayer, st);
+        const head = source.kind === "saved" ? "预览结构「" + source.label + "」" : "预览";
+        const hint = "（预览魔杖右键旋转/左键换位，调整魔杖微调，粘贴魔杖确认）";
         if (scene != null && !scene.ok) {
-            output.success("预览落点: " + pos.floor().toString() + "（方块预览不可用：" + scene.reason + "，仅显示线框）");
+            output.success(head + "落点: " + pos.floor().toString() + "（方块预览不可用：" + scene.reason + "，仅显示线框）");
             return;
         }
         if (scene != null && scene.ok) {
@@ -446,12 +531,12 @@ export default class PreviewOperation {
                     ? "大建筑：窗口加载（表面 " + scene.blocks + " 个，走进范围逐个出现）"
                     : "超大建筑：按切片懒解析（走到哪解析到哪）";
             output.success(
-                "预览就绪: " + how +
-                "，旋转 " + st.degrees + "°（再右键旋转，潜行右键确认）"
+                head + "就绪: " + how +
+                "，旋转 " + st.degrees + "°" + hint
             );
             return;
         }
-        output.success("预览落点: " + pos.floor().toString() + "，旋转 " + st.degrees + "°（再右键旋转，潜行右键确认）");
+        output.success(head + "落点: " + pos.floor().toString() + "，旋转 " + st.degrees + "°" + hint);
     }
 
     /**
@@ -660,6 +745,7 @@ export default class PreviewOperation {
             output.error("还没有预览：先用预览魔杖右键点一个方块");
             return;
         }
+        const source = st.source;
         const pos = anchorOf(st);
         const mirror = st.mirror;
         const degrees = st.degrees;
@@ -683,7 +769,20 @@ export default class PreviewOperation {
         }
 
         try {
-            StructureOperation.pasteTransformed(output, caPlayer, pos, mirror, degrees, pivot);
+            if (source.kind === "saved") {
+                StructureOperation.loadTransformed(
+                    output,
+                    caPlayer,
+                    source.structid,
+                    source.structure,
+                    pos,
+                    mirror,
+                    degrees,
+                    pivot
+                );
+            } else {
+                StructureOperation.pasteTransformed(output, caPlayer, pos, mirror, degrees, pivot);
+            }
         } catch (e) {
             output.error("粘贴失败: " + describeError(e));
         }
@@ -708,7 +807,7 @@ export default class PreviewOperation {
             Config.set(Config.GLOBAL, "previewBlockScale", String(chosen));
             PreviewOperation.clearCalib();
             const st = states.get(caPlayer.xuid);
-            if (st != null) PreviewScene.build(caPlayer, anchorOf(st), st.degrees, st.mirror, st.pivot);
+            if (st != null) PreviewOperation.syncScene(caPlayer, st, true);
             output.success("已保存 previewBlockScale = " + chosen + "（预览已按新值重建）");
             return;
         }
@@ -787,7 +886,7 @@ export default class PreviewOperation {
             Config.set(Config.GLOBAL, "previewBlockYCorrection", -chosen);
             PreviewOperation.clearProbe();
             const st = states.get(caPlayer.xuid);
-            if (st != null) PreviewScene.build(caPlayer, anchorOf(st), st.degrees, st.mirror, st.pivot);
+            if (st != null) PreviewOperation.syncScene(caPlayer, st, true);
             output.success("已保存 previewBlockYCorrection = " + (-chosen) + " 格（预览已重建）");
             return;
         }
@@ -879,7 +978,7 @@ export default class PreviewOperation {
         const st = states.get(caPlayer.xuid);
         if (st != null) {
             if (value === "wireframe") PreviewScene.clear(caPlayer.xuid);
-            else PreviewScene.build(caPlayer, anchorOf(st), st.degrees, st.mirror, st.pivot);
+            else PreviewOperation.syncScene(caPlayer, st, true);
         }
         output.success("预览模式: " + value + "（已写入 configs.json）");
     }
@@ -903,7 +1002,7 @@ export default class PreviewOperation {
         PreviewOperation.clearProbe();
         const st = states.get(caPlayer.xuid);
         if (st != null) {
-            PreviewScene.build(caPlayer, anchorOf(st), st.degrees, st.mirror, st.pivot);
+            PreviewOperation.syncScene(caPlayer, st, true);
             output.success("竖直修正: " + current + " → " + next + " 格（预览已重建）");
             return;
         }
@@ -1073,6 +1172,7 @@ export default class PreviewOperation {
             : scene.mode === "window" ? "窗口"
             : scene.mode === "lazy" ? "懒解析" : "-";
         output.success(
+            (st != null && st.source.kind === "saved" ? "来源 结构[" + st.source.label + "] · " : "") +
             "模式 " + PreviewOperation.mode() + "/" + modeText +
             " · 基准 " + (st != null ? st.pivot : defaultPivot()) +
             " · 偏移 " + (st != null ? st.offset.x + "/" + st.offset.y + "/" + st.offset.z : "0/0/0") +

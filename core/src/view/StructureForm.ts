@@ -145,6 +145,13 @@ export default class StructureForm extends Form {
                 mirrorArr,
                 0
             )
+            .addSwitch(
+                Tr._(
+                    this.player.langCode,
+                    "dynamic.StructureForm.loadOpertionForm.previewFirst"
+                ),
+                true
+            )
             .addLabel(
                 Tr._(
                     this.player.langCode,
@@ -157,19 +164,25 @@ export default class StructureForm extends Form {
                 callBack();
                 return;
             }
-            let x, y, z;
+            let x = plPos.x, y = plPos.y, z = plPos.z;
             try {
-                let arr = (data[1] as string).split(" ");
-                x = parseInt(arr[0]);
-                y = parseInt(arr[1]);
-                z = parseInt(arr[2]);
+                let arr = String(data[1] ?? "").trim().split(/\s+/);
+                const px = parseInt(arr[0]);
+                const py = parseInt(arr[1]);
+                const pz = parseInt(arr[2]);
+                if (Number.isFinite(px) && Number.isFinite(py) && Number.isFinite(pz)) {
+                    x = px;
+                    y = py;
+                    z = pz;
+                }
             } catch (e) {}
-            Players.silenceCmd(
-                this.caPlayer,
-                `call load ${quoteArg(stData.id)} ${x} ${y} ${z} ${
-                    degreeArr[data[2] as number]
-                }_degrees ${mirrorArr_select[data[3] as number]}`
-            );
+            const deg = degreeArr[data[2] as number] ?? "0";
+            const mir = mirrorArr_select[data[3] as number] ?? "none";
+            const previewFirst = data[4] !== false;
+            const cmd = previewFirst
+                ? `call preview load ${quoteArg(stData.id)} ${x} ${y} ${z} ${deg}_degrees ${mir}`
+                : `call load ${quoteArg(stData.id)} ${x} ${y} ${z} ${deg}_degrees ${mir}`;
+            Players.silenceCmd(this.caPlayer, cmd);
         });
     }
 
