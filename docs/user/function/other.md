@@ -46,9 +46,17 @@
 将选区保存为一个结构
 #### 指令
 
-> /call \<save | sa :enum\> \[name :string\]
+> /call \<save | sa :enum\> \[name :string\] \[sgpk | mcstructure :enum\]
 
 - `name`：为结构取一个名称，缺省则为当前时间
+- `sgpk | mcstructure`：存储格式，缺省按配置 `defaultSaveFormat`（默认 `sgpk`）
+
+**两种格式对比**（在游戏内保存表单也可切换）：
+
+| 格式 | 优点 | 缺点 |
+|---|---|---|
+| **SGPK（`.sgpk`，默认）** | 单文件封存（大建筑不再拆成一堆切片）、体积更小、加载更快、每包独立 CRC32 校验防损坏、无单结构体积上限，完整保留箱子/告示牌/旗帜内容 | 新格式，基岩原版结构方块不能直接导入（可用 `/ca export mcstructure` 转换） |
+| **基岩原生（`.mcstructure`）** | Minecraft 基岩版原版格式，可直接放入结构方块或第三方编辑器 | 超过 64×64 会拆成多个切片、文件体积更大、无分包 CRC 校验 |
 
 ## 查询结构 `list`
 查询所有保存的结构
@@ -73,7 +81,7 @@
 - `id`：结构的id，使用`/call list`查看所有保存的结构的id
 
 ## 加载结构 `load`
-将保存的结构加载到指定位置 
+将保存的结构加载到指定位置（同时兼容 `.sgpk` 与 `.mcstructure` 两种格式，含放入 `data/nbt/public/<结构名>/` 的公开结构）
 #### 指令
 
 > /call \<load | lo :enum\> \<id :string\> \[pos :int\] \[0_degrees | 90_degrees | 180_degrees | 270_degrees :enum\] \[none | x | z | xz\]

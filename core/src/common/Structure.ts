@@ -15,8 +15,11 @@ export interface Data {
     saveList: Complex
 }
 
+export type StructureFormat = "sgpk" | "mcstructure";
+
 export enum Type {
-    MCSTRUCTURE = "mcstructure"
+    MCSTRUCTURE = "mcstructure",
+    SGPK = "sgpk"
 }
 
 type block_palette = {
@@ -47,18 +50,21 @@ export class Structure {
     public isPublic: boolean;
     public xSize: number;
     public zSize: number;
+    /** Storage format on disk. Undefined on legacy entries (= mcstructure / auto-detect). */
+    public format?: StructureFormat;
 
-    constructor(area: Area3, name = system.getTimeStr(), isPublic = false) {
+    constructor(area: Area3, name = system.getTimeStr(), isPublic = false, format?: StructureFormat) {
         this.area = Area3.fromArea3D(area);
         this.name = name;
         this.isPublic = isPublic;
+        if (format != null) this.format = format;
         let lens = this.area.getLens();
         this.xSize = Math.ceil(lens[0] / Constant.STRUCTURE.MAX_LENGTH);
         this.zSize = Math.ceil(lens[2] / Constant.STRUCTURE.MAX_LENGTH);
     }
 
     public static fromStructure(st: Structure): Structure {
-        return new Structure(st.area, st.name, st.isPublic);
+        return new Structure(st.area, st.name, st.isPublic, st.format);
     }
 
     public getAreas(): Array<Array<Area3>> {

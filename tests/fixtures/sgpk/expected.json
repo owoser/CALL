@@ -1,0 +1,9 @@
+{
+  "format":"SGPK",
+  "version":[1,1],
+  "bytes":391,
+  "structures":[
+    {"name":"small","min":[0,0,0],"size":[9,5,7],"cells":236,"palette":[{"name":"minecraft:air","states":[]},{"name":"minecraft:stone","states":[]},{"name":"minecraft:oak_stairs","states":[{"key":"weirdo_direction","value":"2","type":3},{"key":"upside_down_bit","value":"1","type":1}]},{"name":"minecraft:test_string","states":[{"key":"variant","value":"demo","type":8}]}],"grid_fnv1a64":"0x251709607b4dd9b6"},
+    {"name":"offset","min":[100,-20,7],"size":[9,5,7],"cells":236,"palette":[{"name":"minecraft:air","states":[]},{"name":"minecraft:stone","states":[]},{"name":"minecraft:oak_stairs","states":[{"key":"weirdo_direction","value":"2","type":3},{"key":"upside_down_bit","value":"1","type":1}]},{"name":"minecraft:test_string","states":[{"key":"variant","value":"demo","type":8}]}],"grid_fnv1a64":"0x251709607b4dd9b6"}
+  ]
+}

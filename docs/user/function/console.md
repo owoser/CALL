@@ -12,8 +12,8 @@
 ## 导出结构 `export`
 #### 指令
 从玩家保存的结构中导出，导出到：`plugins/CALL/data/export` 文件夹
-> /call \<export | ex :enum\> \<mcstructure :enum\> \<id :string\> \[includeEntity :boolean\] \[name :string\]
-- `mcstructure`：选择导出的格式为 .mcstructure
+> /call \<export | ex :enum\> \<sgpk | mcstructure :enum\> \<id :string\> \[includeEntity :boolean\] \[name :string\]
+- `sgpk | mcstructure`：选择导出的格式（支持两种格式互相转换）
 - `id`：结构id, 可使用 /call list 查看所有结构的id
 - `includeEntity`：是否包含实体，默认为false
 - `name`：导出的文件名，默认为id  
@@ -25,7 +25,7 @@
 从 `plugins/CALL/data/import` 文件夹下选择文件导入为结构，导入到某个玩家的保存中
 #### 指令
 > /call \<import | im :enum\> \<fileName :string\> \<playerName :string\> \[includeEntity :boolean\] \[name :string\]
-- `fileName`：需要导入文件的文件名，请包含后缀。例：test.mcstructure
+- `fileName`：需要导入文件的文件名，请包含后缀（支持 `.sgpk` 和 `.mcstructure`）。例：`test.sgpk` 或 `test.mcstructure`
 - `playerName`：玩家名，需要输入一位使用过CALL的玩家
 - `includeEntity`：是否包含实体，默认为false
 - `name`：导入结构的结构名，默认为当前时间 

@@ -150,6 +150,31 @@ function stateTag(state: NbtTypedValue): any | null {
  * cannot be rebuilt is dropped on its own: losing one state is far better than aborting the
  * whole slice, which is what happened when plain JS values were passed in.
  */
+let cachedBlockVersion: number | null = null;
+
+/**
+ * Current BDS block-state version for formats that omit Bedrock's internal `version` int (e.g. SGPK).
+ * Probed once from the live world so Bedrock's upgrader never mistakes modern state keys like
+ * `minecraft:cardinal_direction` for version-0 legacy states.
+ */
+function runtimeBlockVersion(): number {
+    if (cachedBlockVersion != null) return cachedBlockVersion;
+    try {
+        if (typeof mc !== "undefined" && typeof mc.getBlock === "function") {
+            const probe = mc.getBlock(0, 0, 0, 0) ?? mc.getBlock(0, 64, 0, 0);
+            const nbt = probe?.getNbt?.();
+            const ver = Number(nbt?.getData?.("version") ?? 0);
+            if (Number.isFinite(ver) && ver > 0) {
+                cachedBlockVersion = ver;
+                return ver;
+            }
+        }
+    } catch {
+        // unit test / headless environment
+    }
+    return 18163713;
+}
+
 function blockNbtOf(entry: StructureLayout["palette"][number]): NbtCompound {
     const src = entry.states && typeof entry.states === "object" ? entry.states : {};
     const states: Record<string, any> = {};
@@ -171,14 +196,14 @@ function blockNbtOf(entry: StructureLayout["palette"][number]): NbtCompound {
         return new NbtCompound({
             name: new NbtString(entry.name || "minecraft:air"),
             states: new NbtCompound(states),
-            version: new NbtInt(entry.version || 0),
+            version: new NbtInt(entry.version || runtimeBlockVersion()),
         });
     } catch (e) {
         // Last resort: the block without states is still the right block.
         logOnce("compound:" + entry.name, "state compound rejected for " + entry.name + ": " + describeError(e));
         return new NbtCompound({
             name: new NbtString(entry.name || "minecraft:air"),
-            version: new NbtInt(entry.version || 0),
+            version: new NbtInt(entry.version || runtimeBlockVersion()),
         });
     }
 }

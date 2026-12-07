@@ -7,8 +7,11 @@ import StructureService from "../structure/StructureService";
 import * as ProgressBar from "cli-progress";
 import Tr from "../util/Translator";
 import NBTService from "../structure/NBTService";
+import * as fs from "fs";
 import path from "path";
 import Config from "../common/Config";
+import StructureStore from "../structure/StructureStore";
+import { isSgpk, openSgpk, readSgpkSummary } from "./SgpkCodec";
 import { CLI_EXE_PATH } from "./Utils";
 import { spawn } from "child_process";
 import Constant from "../temp/Constant";
@@ -128,6 +131,27 @@ export default class ImportOperation {
             options.file
         );
 
+        // Native .sgpk import: validate header/CRC, copy straight into the player's folder.
+        try {
+            const rawBuf = fs.readFileSync(sourcePath);
+            if (isSgpk(rawBuf)) {
+                // Validate full CRC and structure integrity before registering.
+                openSgpk(rawBuf);
+                const summary = readSgpkSummary(rawBuf);
+                const displayName = options.Name || summary.structures[0]?.name || path.basename(options.file, ".sgpk");
+                const ownerName = StructureStore.playerNameOf(xuid) ?? options.playerName ?? xuid;
+                StructureStore.prepare("save", ownerName, displayName, sid, 1, 1, "sgpk");
+                NBTService.writeSgpk(sid, rawBuf);
+                ImportOperation.onSuccess(options, summary.totalSize, sid, xuid, displayName, "sgpk");
+                return;
+            }
+        } catch (e: any) {
+            if (/sgpk/i.test(String(e?.message ?? ""))) {
+                logger.error("Import SGPK failed: " + (e?.message ?? String(e)));
+                return;
+            }
+        }
+
         const file = new File(sourcePath, FileMode.ReadMode, true);
         const bnbt = file.readAllSync();
         //@ts-ignore
@@ -181,14 +205,17 @@ export default class ImportOperation {
         size: number[],
         sid: string,
         xuid: string,
-        name?: string
+        name?: string,
+        format?: "sgpk" | "mcstructure"
     ) {
         const structure = new Structure(
             new Area3(
                 new Pos3(0, 0, 0, 0),
                 new Pos3(size[0] - 1, size[1] - 1, size[2] - 1, 0)
             ),
-            name
+            name,
+            false,
+            format
         );
 
         // save player's reference

@@ -3,6 +3,7 @@ import { describeError } from "../util/Safe";
 import { Pos3 } from "../common/Pos3";
 import StructureOperation from "../structure/StructureOperation";
 import StructureService from "../structure/StructureService";
+import NBTService from "../structure/NBTService";
 import StrFactory from "../util/StrFactory";
 import { tell } from "../util/Msg";
 import Tr from "../util/Translator";
@@ -26,6 +27,18 @@ interface Data {
     author: string;
     id: string;
     isPublic?: boolean;
+    format?: string;
+}
+
+function formatBadge(fmt?: string): string {
+    return fmt === "sgpk" ? "[SGPK]" : "[MC]";
+}
+
+function formatBytes(bytes: number): string {
+    if (bytes < 0) return "";
+    if (bytes < 1024) return ` (${bytes} B)`;
+    if (bytes < 1024 * 1024) return ` (${(bytes / 1024).toFixed(1)} KB)`;
+    return ` (${(bytes / (1024 * 1024)).toFixed(2)} MB)`;
 }
 
 export default class StructureForm extends Form {
@@ -190,7 +203,7 @@ export default class StructureForm extends Form {
                 Tr._(
                     this.player.langCode,
                     "dynamic.StructureForm.publicForm.s13",
-                    list[i].name,
+                    `${formatBadge(list[i].format)} ${list[i].name}`,
                     StructureService.authorLabel(list[i].author, this.player.langCode),
                     list[i].id
                 )
@@ -219,7 +232,15 @@ export default class StructureForm extends Form {
                     data.name
                 )
             )
-            .setContent(`id: ${data.id}`)
+            .setContent(
+                Tr._(
+                    this.player.langCode,
+                    "dynamic.StructureForm.my_structureForm.detail",
+                    data.id,
+                    (data.format ?? NBTService.formatOf(data.id)).toUpperCase(),
+                    formatBytes(NBTService.fileSize(data.id))
+                )
+            )
             .addButton(
                 Tr._(this.player.langCode, "dynamic.StructureForm.sendForm.s1"),
                 ""
@@ -296,7 +317,7 @@ export default class StructureForm extends Form {
         ) as Array<Data>;
         //倒序加入
         for (let i = list.length - 1; i >= 0; i--) {
-            form.addButton(`${list[i].name}\nid: ${list[i].id}`);
+            form.addButton(`${formatBadge(list[i].format)} ${list[i].name}\nid: ${list[i].id}`);
         }
 
         this.player.sendForm(form, (pl, i) => {

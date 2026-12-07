@@ -2251,6 +2251,149 @@ async function runSuite() {
         assert(blockTypeAt(dst.x, dst.y + 3, dst.z) === "minecraft:air", "pasted too tall");
         return "4x2x4 copied+paste exact";
     });
+
+    // --- SGPK save / load / rotate / block-entity / delete round-trip ------
+    await checkAsync("ca.sgpkSaveLoadRoundTrip", async () => {
+        const fs = require("fs");
+        const fp = fakePlayer(sim);
+        const src = spot(40);
+        const dst0 = spot(41);
+        const dst90 = spot(42);
+        fillBox(src.x, src.y, src.z, 4, 2, 3, "minecraft:air");
+        fillBox(dst0.x, dst0.y, dst0.z, 5, 3, 5, "minecraft:air");
+        fillBox(dst90.x, dst90.y, dst90.z, 5, 3, 5, "minecraft:air");
+
+        mc.setBlock(src.x, src.y, src.z, DIM, "minecraft:gold_block", 0);
+        mc.setBlock(src.x + 3, src.y, src.z + 2, DIM, "minecraft:emerald_block", 0);
+        const stairsBefore = placePlain(src.x + 1, src.y, src.z, "minecraft:oak_stairs");
+        const dirOf = (s) => Number((/weirdo_direction"=(-?\d+)/.exec(s) || [])[1]);
+        const stairsDir0 = dirOf(stairsBefore.states);
+
+        mc.setBlock(src.x + 2, src.y, src.z + 1, DIM, "minecraft:chest", 0);
+        const chest = mc.getBlock(src.x + 2, src.y, src.z + 1, DIM);
+        chest.getBlockEntity().setNbt(NBT.parseSNBT(
+            '{id:"Chest",Items:[{Name:"minecraft:diamond",Count:11b,Slot:2b},{Name:"minecraft:stone",Count:32b,Slot:0b}],Findable:0b}'));
+
+        const area = new M.Area3(
+            new M.Pos3(src.x, src.y, src.z, DIM),
+            new M.Pos3(src.x + 3, src.y + 1, src.z + 2, DIM)
+        );
+        const st = new M.Structure(area, "calltest_sgpk", false, "sgpk");
+        let savedId = null;
+        await M.StructureService.save(fp, st, 0, 1, (sid) => { savedId = sid; }, "save", "sgpk");
+        assert(savedId != null, "SGPK save returned no sid");
+
+        const filePath = M.NBTService.pathOf(savedId);
+        assert(filePath.endsWith(".sgpk"), "expected .sgpk path, got " + filePath);
+        assert(fs.existsSync(filePath), "SGPK file missing on disk: " + filePath);
+        const raw = fs.readFileSync(filePath);
+        assert(raw.toString("ascii", 0, 4) === "SGPK", "missing SGPK magic header");
+
+        // 0-degree load
+        await M.StructureService.load(
+            fp, st, savedId, new M.Pos3(dst0.x, dst0.y, dst0.z, DIM),
+            0, 1, "none", "0_degrees", false, true, false, 100, "", () => {}
+        );
+        assert(blockTypeAt(dst0.x, dst0.y, dst0.z) === "minecraft:gold_block", "0deg gold corner missing");
+        assert(blockTypeAt(dst0.x + 3, dst0.y, dst0.z + 2) === "minecraft:emerald_block", "0deg emerald corner missing");
+        const stairs0 = mc.getBlock(dst0.x + 1, dst0.y, dst0.z, DIM);
+        assert(String(stairs0.type) === "minecraft:oak_stairs", "0deg stairs missing");
+        assert(dirOf(statesOf(stairs0)) === stairsDir0,
+            "0deg stairs direction changed: " + stairsDir0 + " -> " + dirOf(statesOf(stairs0)));
+        const chest0 = mc.getBlock(dst0.x + 2, dst0.y, dst0.z + 1, DIM);
+        assert(chest0 && chest0.hasBlockEntity(), "0deg chest lost block entity");
+        const chest0Nbt = String(chest0.getBlockEntity().getNbt().toSNBT());
+        assert(/diamond/.test(chest0Nbt) && /11/.test(chest0Nbt), "0deg chest items missing: " + chest0Nbt.slice(0, 120));
+
+        // 90-degree load (4x2x3 -> 3x2x4: (x,z) -> (sz-1-z, x))
+        await M.StructureService.load(
+            fp, st, savedId, new M.Pos3(dst90.x, dst90.y, dst90.z, DIM),
+            0, 1, "none", "90_degrees", false, true, false, 100, "", () => {}
+        );
+        // (0,0) -> (2,0); (3,2) -> (0,3); stairs (1,0) -> (2,1); chest (2,1) -> (1,2)
+        assert(blockTypeAt(dst90.x + 2, dst90.y, dst90.z) === "minecraft:gold_block", "90deg gold corner wrong");
+        assert(blockTypeAt(dst90.x, dst90.y, dst90.z + 3) === "minecraft:emerald_block", "90deg emerald corner wrong");
+        const stairs90 = mc.getBlock(dst90.x + 2, dst90.y, dst90.z + 1, DIM);
+        assert(String(stairs90.type) === "minecraft:oak_stairs", "90deg stairs missing");
+        const stairsDir90 = dirOf(statesOf(stairs90));
+        const wantDir90 = { 0: 2, 2: 1, 1: 3, 3: 0 }[stairsDir0];
+        assert(stairsDir90 === wantDir90,
+            "90deg stairs direction wrong: " + stairsDir0 + " -> " + stairsDir90 + " (want " + wantDir90 + ")");
+        const chest90 = mc.getBlock(dst90.x + 1, dst90.y, dst90.z + 2, DIM);
+        assert(chest90 && chest90.hasBlockEntity(), "90deg chest lost block entity");
+        const chest90Nbt = String(chest90.getBlockEntity().getNbt().toSNBT());
+        assert(/diamond/.test(chest90Nbt) && /11/.test(chest90Nbt), "90deg chest items missing");
+
+        // Delete cleanly removes the .sgpk file
+        M.StructureService.delete(fp, savedId, st);
+        assert(!fs.existsSync(filePath), "SGPK file survived delete: " + filePath);
+        return "SGPK " + raw.length + "B: 0deg+90deg+stairs+chest(11 diamonds)+delete exact";
+    });
+
+    // --- Dual format compatibility: .sgpk + .mcstructure + public .sgpk ----
+    await checkAsync("ca.dualFormatCompat", async () => {
+        const fs = require("fs");
+        const fp = fakePlayer(sim);
+        const src = spot(43);
+        const dstMc = spot(44);
+        const dstPub = spot(45);
+        fillBox(src.x, src.y, src.z, 6, 3, 6, "minecraft:stone");
+        mc.setBlock(src.x, src.y, src.z, DIM, "minecraft:lapis_block", 0);
+        mc.setBlock(src.x + 5, src.y + 2, src.z + 5, DIM, "minecraft:redstone_block", 0);
+        fillBox(dstMc.x, dstMc.y, dstMc.z, 6, 3, 6, "minecraft:air");
+        fillBox(dstPub.x, dstPub.y, dstPub.z, 6, 3, 6, "minecraft:air");
+
+        const area = new M.Area3(
+            new M.Pos3(src.x, src.y, src.z, DIM),
+            new M.Pos3(src.x + 5, src.y + 2, src.z + 5, DIM)
+        );
+        const stSg = new M.Structure(area, "dual_sgpk", false, "sgpk");
+        const stMc = new M.Structure(area, "dual_mc", false, "mcstructure");
+        let idSg = null, idMc = null;
+        await M.StructureService.save(fp, stSg, 0, 1, (sid) => { idSg = sid; }, "save", "sgpk");
+        await M.StructureService.save(fp, stMc, 0, 1, (sid) => { idMc = sid; }, "save", "mcstructure");
+
+        const sgFile = M.NBTService.pathOf(idSg);
+        const mcFile = M.NBTService.pathOf(idMc + "_0_0");
+        assert(sgFile.endsWith(".sgpk") && fs.existsSync(sgFile), "sgpk missing");
+        assert(mcFile.endsWith(".mcstructure") && fs.existsSync(mcFile), "mcstructure missing");
+        const sgSize = fs.statSync(sgFile).size;
+        const mcSize = fs.statSync(mcFile).size;
+
+        // Load .mcstructure
+        await M.StructureService.load(
+            fp, stMc, idMc, new M.Pos3(dstMc.x, dstMc.y, dstMc.z, DIM),
+            0, 1, "none", "0_degrees", false, true, false, 100, "", () => {}
+        );
+        assert(blockTypeAt(dstMc.x, dstMc.y, dstMc.z) === "minecraft:lapis_block", "mcstructure lapis missing");
+        assert(blockTypeAt(dstMc.x + 5, dstMc.y + 2, dstMc.z + 5) === "minecraft:redstone_block", "mcstructure redstone missing");
+
+        // Drop the .sgpk into data/nbt/public/CALLTEST_SGPK/ and load as a public structure
+        const Store = require(path.join(M.root, "core", "src", "structure", "StructureStore.js")).default;
+        const pubDir = path.join(Store.publicRoot(), "CALLTEST_SGPK");
+        fs.mkdirSync(pubDir, { recursive: true });
+        try {
+            fs.copyFileSync(sgFile, path.join(pubDir, "sample_1130_1256.sgpk"));
+            const scanned = Store.scanPublic(true);
+            const hit = scanned.find((e) => e.id === "CALLTEST_SGPK");
+            assert(hit != null && hit.format === "sgpk", "public SGPK not detected by scanPublic");
+            const pubSt = M.StructureService.getStructureById(fp, "CALLTEST_SGPK");
+            assert(pubSt != null && pubSt.format === "sgpk", "getStructureById failed for public SGPK");
+            await M.StructureService.load(
+                fp, pubSt, "CALLTEST_SGPK", new M.Pos3(dstPub.x, dstPub.y, dstPub.z, DIM),
+                0, 1, "none", "0_degrees", false, true, false, 100, "", () => {}
+            );
+            assert(blockTypeAt(dstPub.x, dstPub.y, dstPub.z) === "minecraft:lapis_block", "public SGPK lapis missing");
+            assert(blockTypeAt(dstPub.x + 5, dstPub.y + 2, dstPub.z + 5) === "minecraft:redstone_block", "public SGPK redstone missing");
+        } finally {
+            fs.rmSync(pubDir, { recursive: true, force: true });
+            Store.scanPublic(true);
+            M.StructureService.delete(fp, idSg, stSg);
+            M.StructureService.delete(fp, idMc, stMc);
+        }
+        return "dual load ok + public SGPK ok (sgpk=" + sgSize + "B vs mcstructure=" + mcSize + "B)";
+    });
+
 }
 
 function finish() {

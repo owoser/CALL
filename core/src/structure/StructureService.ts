@@ -6,7 +6,7 @@ import Players from "../user/Players";
 import Area3 from "../common/Area3";
 import CAPlayer from "../user/CAPlayer";
 import { Pos3 } from "../common/Pos3";
-import { Complex, Data, Structure } from "../common/Structure";
+import { Complex, Data, Structure, StructureFormat } from "../common/Structure";
 import { Areas } from "../temp/Data";
 import StrFactory from "../util/StrFactory";
 import NBTService from "./NBTService";
@@ -15,11 +15,12 @@ import { MsgType, online, tell } from "../util/Msg";
 import { describeError, logFailure, sleep } from "../util/Safe";
 import { acquire, isLoaded, waitLoaded } from "../game/Chunks";
 import { clipboardMin } from "./Clipboard";
-import StructureStore, { StoreKind, sliceFileName } from "./StructureStore";
+import StructureStore, { StoreKind, StoredFormat, sliceFileName } from "./StructureStore";
+import { StructureLayout, parseStructureLayout, transformLayout } from "../io/NbtCodec";
+import { encodeSgpkFromLayout, mergeSliceLayouts, readSgpkSummary, sliceLayout } from "../io/SgpkCodec";
 
 /** One warn is enough when historical snapshots carry no dimension. */
 let warnedUndoDimension = false;
-import { parseStructureLayout } from "../io/NbtCodec";
 import { Degrees, MirrorMode, PivotMode, sliceDestMin, transformedSize } from "./Rotate";
 
 
@@ -245,20 +246,79 @@ export default class StructureService {
         index: number,
         total: number,
         overCallback: (structid: string, data: any) => void,
-        kind: StoreKind = "save"
+        kind: StoreKind = "save",
+        format?: StructureFormat
     ): Promise<void> {
         const xuid = caPlayer.xuid;
         const data = StructureService.getData(xuid);
         const areas = structure.getAreas();
         const structid = StructureService.generateSid();
         const lang = StructureService.langOf(caPlayer);
+        const saveFormat: StructureFormat = format ?? structure.format ?? "mcstructure";
         let failed = false;
 
         // Where this structure lives: <player>/<name-or-id>/ for a save, copy/<id>/ for the
         // clipboard, undo|redo/<id>/ for snapshots. Registered before the first slice so
         // NBTService.filePath() resolves to the right folder.
         const ownerName = String(caPlayer.$?.realName ?? caPlayer.xuid ?? "player");
-        StructureStore.prepare(kind, ownerName, structure.name, structid, structure.xSize, structure.zSize);
+
+        if (saveFormat === "sgpk") {
+            structure.format = "sgpk";
+            StructureStore.prepare(kind, ownerName, structure.name, structid, 1, 1, "sgpk");
+            const captured: Array<{ offsetX: number; offsetZ: number; layout: StructureLayout }> = [];
+
+            await StructureService.traversal(
+                caPlayer,
+                areas,
+                Tr._(lang, "dynamic.StructureManager.save.saving", `${index + 1}/${total}`),
+                async (x: number, z: number) => {
+                    let lastError: any = null;
+                    for (let attempt = 0; attempt < 3; attempt++) {
+                        try {
+                            const bytes = NBTService.captureBytes(areas[x][z], false, !caPlayer.settings.saveEntity);
+                            const layout = parseStructureLayout(bytes);
+                            captured.push({
+                                offsetX: areas[x][z].start.x - structure.area.start.x,
+                                offsetZ: areas[x][z].start.z - structure.area.start.z,
+                                layout,
+                            });
+                            return true;
+                        } catch (e) {
+                            lastError = e;
+                            if (attempt < 2) await sleep(700);
+                        }
+                    }
+                    logFailure("StructureService.save " + x + "," + z, lastError);
+                    return false;
+                },
+                () => {
+                    // Wait until the single .sgpk file is written before firing overCallback.
+                },
+                () => {
+                    failed = true;
+                },
+                20
+            );
+
+            if (failed || captured.length === 0) {
+                StructureStore.remove(structid, [structid], (id) => NBTService.filePath(id, "sgpk"));
+                throw new Error(Tr._(lang, "dynamic.StructureManager.save.failed", structid));
+            }
+
+            try {
+                const lens = structure.area.getLens();
+                const unified = mergeSliceLayouts(captured, [lens[0], lens[1], lens[2]]);
+                const sgpkBytes = encodeSgpkFromLayout(unified, structure.name || structid, [0, 0, 0]);
+                NBTService.writeSgpk(structid, sgpkBytes);
+            } catch (e) {
+                StructureStore.remove(structid, [structid], (id) => NBTService.filePath(id, "sgpk"));
+                throw new Error(Tr._(lang, "dynamic.StructureManager.save.failed", structid) + ": " + describeError(e));
+            }
+            overCallback(structid, data);
+            return;
+        }
+
+        StructureStore.prepare(kind, ownerName, structure.name, structid, structure.xSize, structure.zSize, "mcstructure");
 
         await StructureService.traversal(
             caPlayer,
@@ -336,13 +396,63 @@ export default class StructureService {
         } else {
             area.relative();
         }
-        const areas = new Structure(area).getAreas();
         const degreeNum = parseFloat(degrees) || 0;
         const rotateDeg = degreeNum as Degrees;
         const mirrorMode = String(mirror ?? "none").toLowerCase() as MirrorMode;
         const lang = StructureService.langOf(caPlayer);
         const boxW = area.end.x - area.start.x + 1;
         const boxD = area.end.z - area.start.z + 1;
+
+        const sliceSid = StructureStore.sliceSidOf(structid);
+        const isSingleSgpk = preStructure.format === "sgpk"
+            || StructureStore.formatOf(sliceSid) === "sgpk"
+            || NBTService.formatOf(sliceSid) === "sgpk";
+
+        if (isSingleSgpk) {
+            const rawBytes = NBTService.readBytes(sliceSid);
+            const transformed = transformLayout(parseStructureLayout(rawBytes), {
+                mirror: mirrorMode,
+                rotation: rotateDeg,
+            });
+            const [ow, oh, od] = transformed.size;
+            const [dx, dz] = sliceDestMin(
+                0, 0,
+                boxW, boxD,
+                boxW, boxD,
+                rotateDeg, mirrorMode, pivot
+            );
+            const destOrigin = new Pos3(posInt.x + dx, posInt.y + area.start.y, posInt.z + dz, posInt.dimid);
+            const destArea = new Area3(
+                destOrigin,
+                new Pos3(destOrigin.x + ow - 1, destOrigin.y + oh - 1, destOrigin.z + od - 1, posInt.dimid)
+            );
+            const sgpkAreas = new Structure(destArea).getAreas();
+            await StructureService.traversal(
+                caPlayer,
+                sgpkAreas,
+                Tr._(lang, "dynamic.StructureManager.load.loading", `${index + 1}/${total}`),
+                (x: number, z: number) => {
+                    const win = sgpkAreas[x][z];
+                    const wx0 = win.start.x - destOrigin.x;
+                    const wz0 = win.start.z - destOrigin.z;
+                    const ww = win.end.x - win.start.x + 1;
+                    const wd = win.end.z - win.start.z + 1;
+                    const sub = sliceLayout(transformed, wx0, wz0, ww, wd);
+                    return NBTService.loadLayoutAsync(caPlayer, sub, win.start, "none", 0).then(() => true);
+                },
+                (failed: number) => {
+                    failedSlices = failed;
+                    overCallback(failed);
+                },
+                () => {
+                    // handled by traversal
+                },
+                Number(Config.get(Config.GLOBAL, "traversalWaitTime", 20)) || 20
+            );
+            return failedSlices;
+        }
+
+        const areas = new Structure(area).getAreas();
 
         // Where every slice goes. TWO transforms happen on the way to the world and they must
         // not both move the paste:
@@ -406,10 +516,15 @@ export default class StructureService {
     public static delete(caPlayer: CAPlayer, sid: string, st: Structure) {
         if (st == null) return;
         const saveids: string[] = [];
-        for (let z = 0; z < st.zSize; z++) {
-            for (let x = 0; x < st.xSize; x++) {
-                saveids.push(sid + "_" + x + "_" + z);
-                NBTService.del(sid + "_" + x + "_" + z);
+        if (st.format === "sgpk" || StructureStore.formatOf(sid) === "sgpk" || NBTService.formatOf(sid) === "sgpk") {
+            saveids.push(sid);
+            NBTService.del(sid);
+        } else {
+            for (let z = 0; z < st.zSize; z++) {
+                for (let x = 0; x < st.xSize; x++) {
+                    saveids.push(sid + "_" + x + "_" + z);
+                    NBTService.del(sid + "_" + x + "_" + z);
+                }
             }
         }
         StructureStore.remove(sid, saveids, (saveid) => NBTService.filePath(saveid));
@@ -458,24 +573,29 @@ export default class StructureService {
 
             // Where a structure lives when it is already in its folder. Built once, lazily:
             // a server with hundreds of structures would otherwise stat the whole tree per id.
-            let indexedFromDisk: Map<string, string> | null = null;
+            let indexedFromDisk: Map<string, { rel: string; format: StoredFormat }> | null = null;
             let backfilled = 0;
             const backfill = (sid: string, xSize: number, zSize: number) => {
                 if (StructureStore.dirOf(sid) != null) return;
-                if (indexedFromDisk == null) indexedFromDisk = StructureStore.scanFiles();
+                if (indexedFromDisk == null) indexedFromDisk = StructureStore.scanFileEntries();
                 let base = sid;
                 let sizes: [number, number] = [xSize, zSize];
-                let rel = indexedFromDisk.get(sid);
-                if (rel == null) {
+                let hit = indexedFromDisk.get(sid);
+                if (hit == null) {
                     // A single slice can be stored as <sid>_0_0 (an older build wrote the index
                     // even for 1x1 structures); filePath() then has to be told to expect it.
-                    rel = indexedFromDisk.get(sid + "_0_0");
-                    if (rel == null) return;
+                    hit = indexedFromDisk.get(sid + "_0_0");
+                    if (hit == null) return;
                     base = sid + "_0_0";
                     sizes = [Math.max(xSize, 2), zSize];
                 }
+                if (hit.format === "sgpk") {
+                    StructureStore.register(sid, hit.rel, 1, 1, "sgpk");
+                    backfilled++;
+                    return;
+                }
                 if (base !== sid && xSize * zSize <= 1) sizes = [Math.max(xSize, 2), Math.max(zSize, 1)];
-                StructureStore.register(sid, rel, sizes[0], sizes[1]);
+                StructureStore.register(sid, hit.rel, sizes[0], sizes[1], hit.format);
                 backfilled++;
             };
 
@@ -595,7 +715,7 @@ export default class StructureService {
             // Anything still flat is not referenced by any metadata: keep it, but somewhere tidy.
             let leftovers: string[] = [];
             try {
-                leftovers = fs.readdirSync(root).filter((f) => f.endsWith(".mcstructure"));
+                leftovers = fs.readdirSync(root).filter((f) => /\.(sgpk|mcstructure)$/i.test(f));
             } catch {
                 leftovers = [];
             }
@@ -634,12 +754,17 @@ export default class StructureService {
         StructureService.publicSizeCache.clear();
     }
 
-    public static publicSizeOf(entry: { sid: string; folder: string; files: string[]; mtime: number; xSize: number; zSize: number }): [number, number, number] | null {
+    public static publicSizeOf(entry: { sid: string; folder: string; files: string[]; mtime: number; xSize: number; zSize: number; format?: StoredFormat }): [number, number, number] | null {
         const cached = StructureService.publicSizeCache.get(entry.sid);
         if (cached != null && cached.mtime === entry.mtime) return cached.size;
         try {
-            const max = Constant.STRUCTURE.MAX_LENGTH;
             const dir = path.join(StructureStore.publicRoot(), entry.folder);
+            if (entry.format === "sgpk" || (entry.files[0] != null && /\.sgpk$/i.test(entry.files[0]))) {
+                const summary = readSgpkSummary(fs.readFileSync(path.join(dir, entry.files[0])));
+                StructureService.publicSizeCache.set(entry.sid, { mtime: entry.mtime, size: summary.totalSize });
+                return summary.totalSize;
+            }
+            const max = Constant.STRUCTURE.MAX_LENGTH;
             const readLayout = (file: string) => parseStructureLayout(fs.readFileSync(path.join(dir, file)));
 
             // The last column/row slice carries the remainder, so width = max*(xSize-1) + lastW.
@@ -694,7 +819,8 @@ export default class StructureService {
         Object.keys(saveList).forEach((structid) => {
             const st = saveList[structid];
             if (st == null) return;
-            arr.push({ id: structid, name: st.name, author: caPlayer.xuid, isPublic: !!st.isPublic });
+            const format: StructureFormat = st.format ?? NBTService.formatOf(structid);
+            arr.push({ id: structid, name: st.name, author: caPlayer.xuid, isPublic: !!st.isPublic, format });
         });
         return arr;
     }
@@ -708,9 +834,9 @@ export default class StructureService {
     public static loosePublicNotice(): string | null {
         const loose = StructureStore.loosePublicFiles();
         if (loose.length === 0) return null;
-        return "[CALL] public/ 根目录有 " + loose.length + " 个 .mcstructure 没有放进文件夹，菜单不会列出它们：" +
+        return "[CALL] public/ 根目录有 " + loose.length + " 个结构文件（.sgpk / .mcstructure）没有放进文件夹，菜单不会列出它们：" +
             loose.slice(0, 3).join(", ") + (loose.length > 3 ? " …" : "") +
-            " —— 请建一个文件夹再放进去，例如 public/领地02号/xxx.mcstructure";
+            " —— 请建一个文件夹再放进去，例如 public/领地02号/xxx.sgpk";
     }
 
     public static getPublicArr(): any[] {
@@ -724,7 +850,7 @@ export default class StructureService {
             const id = entry.id ?? entry.name;
             if (seen.has(id)) continue;
             seen.add(id);
-            arr.push({ id, name: entry.name, author: "public", isPublic: true });
+            arr.push({ id, name: entry.name, author: "public", isPublic: true, format: entry.format });
         }
 
         // 2. structures an admin published through /ca save, kept for older servers
@@ -733,7 +859,8 @@ export default class StructureService {
             const st: Structure = Config.get(Config.STRUCTURES, `private.${key}.saveList.${id}`);
             if (st == null) return;
             seen.add(id);
-            arr.push({ id: id, name: st.name, author: key, isPublic: !!st.isPublic });
+            const format: StructureFormat = st.format ?? NBTService.formatOf(id);
+            arr.push({ id: id, name: st.name, author: key, isPublic: !!st.isPublic, format });
         });
         return arr;
     }
@@ -746,18 +873,22 @@ export default class StructureService {
      */
     public static getStructureById(caPlayer: CAPlayer, sid: string): Structure | null {
         const own: any = Config.get(Config.STRUCTURES, `private.${caPlayer.xuid}.saveList.${sid}`);
-        if (own != null) return new Structure(own.area, own.name, !!own.isPublic);
+        if (own != null) return new Structure(own.area, own.name, !!own.isPublic, own.format);
 
         let found: Structure | null = null;
         StructureService.publicForEach((id: string, key: string) => {
             if (found != null || id !== sid) return;
             const st: any = Config.get(Config.STRUCTURES, `private.${key}.saveList.${id}`);
-            if (st != null) found = new Structure(st.area, st.name, true);
+            if (st != null) found = new Structure(st.area, st.name, true, st.format);
         });
         if (found != null) return found;
 
         const scanned = StructureStore.scanPublic();
-        if (StructureStore.isLoosePublic(sid + ".mcstructure") || StructureStore.isLoosePublic(sid)) {
+        if (
+            StructureStore.isLoosePublic(sid + ".sgpk")
+            || StructureStore.isLoosePublic(sid + ".mcstructure")
+            || StructureStore.isLoosePublic(sid)
+        ) {
             throw new Error("「" + sid + "」直接放在 public/ 根目录，不生效；请建一个文件夹（文件夹名=显示名）再放进去");
         }
         const entry = scanned.find((e) => (e.id ?? e.name) === sid)
@@ -766,7 +897,7 @@ export default class StructureService {
             ?? null;
         if (entry == null) return null;
         // Point the reader at this folder: the internal slice id may be shared by two copies.
-        StructureStore.register(entry.sid, "public/" + entry.folder, entry.xSize, entry.zSize);
+        StructureStore.register(entry.sid, "public/" + entry.folder, entry.xSize, entry.zSize, entry.format);
         if (!entry.complete) {
             throw new Error("公开结构「" + entry.name + "」切片不全（" + entry.present + "/" + (entry.xSize * entry.zSize) + "），请把同一结构的切片一起放进去");
         }
@@ -776,7 +907,7 @@ export default class StructureService {
             new Pos3(0, 0, 0, 0),
             new Pos3(Math.max(0, size[0] - 1), Math.max(0, size[1] - 1), Math.max(0, size[2] - 1), 0)
         );
-        return new Structure(area, entry.name, true);
+        return new Structure(area, entry.name, true, entry.format);
     }
 
     /** Size of a public structure, read from its first slice (cached by mtime). */

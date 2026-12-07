@@ -242,6 +242,7 @@ Agent-facing rules and the incident log: [AGENTS.md](./AGENTS.md),
 
 - Original plugin, design and documentation: **superx101** (GPL-3.0).
 - LL3 / LSE 0.22 port: **owoser**.
+- StructGenPack (`.sgpk`) archive format: **Cascatelle** ([StructGenPack](https://github.com/Cascatelle/StructGenPack), MIT License).
 
 Licensed under GPL-3.0-or-later - see [LICENSE](./LICENSE).
 ## Known limitations

@@ -191,8 +191,10 @@ export default class CACommand {
 
         //save
         cmd.setEnum("save", ["save", "sa"]);
+        cmd.setEnum("saveFormat", ["sgpk", "mcstructure"]);
         cmd.mandatory("action", ParamType.Enum, "save", "save_man", 1);
-        cmd.overload(["save_man", "name_opt"]);
+        cmd.optional("saveFormat", ParamType.Enum, "saveFormat", "saveFormat_opt");
+        cmd.overload(["save_man", "name_opt", "saveFormat_opt"]);
 
         //list
         cmd.setEnum("list", ["list", "li"]);
@@ -434,7 +436,7 @@ export default class CACommand {
 
         //export
         cmd.setEnum("export", ["export", "ex"]);
-        cmd.setEnum("fileType", ["mcstructure"]);
+        cmd.setEnum("fileType", ["sgpk", "mcstructure"]);
         cmd.mandatory("action", ParamType.Enum, "export", "export_man");
         cmd.mandatory("type", ParamType.Enum, "fileType", "fileType_man");
         cmd.overload([

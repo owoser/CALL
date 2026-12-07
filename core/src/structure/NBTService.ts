@@ -7,8 +7,9 @@ import { Pos3 } from "../common/Pos3";
 import { Warn } from "../util/Error";
 import { describeError } from "../util/Safe";
 import { MsgType, online, tell } from "../util/Msg";
-import { placeBytesAsync } from "./StructurePlacement";
-import StructureStore, { sliceFileName } from "./StructureStore";
+import { placeBytesAsync, placeLayoutAsync } from "./StructurePlacement";
+import StructureStore, { StoredFormat, sliceFileName } from "./StructureStore";
+import { StructureLayout, transformLayout } from "../io/NbtCodec";
 
 /**
  * Structure slices: capture to CALL's own .mcstructure files, restore them into the world.
@@ -40,28 +41,70 @@ export default class NBTService {
      * folder and the on-disk name come from StructureStore. A structure that fits in one slice
      * is stored as `<sid>.mcstructure`, a split one as `<sid>_<x>_<z>.mcstructure`.
      */
-    public static filePath(saveid: string): string {
+    public static filePath(saveid: string, format?: StoredFormat): string {
         const raw = String(saveid ?? "");
-        // `<sid>_<x>_<z>` when the caller passes a slice id; a bare `<sid>` otherwise.
-        const m = /^(.*)_(\d+)_(\d+)$/.exec(raw);
-        const sid = m == null ? raw.split("_")[0] : m[1];
-        const dir = StructureStore.dirOf(sid);
-        const slices = StructureStore.slicesOf(sid);
+        // Prefer an exact registered sid first (e.g. a .sgpk named "area_1130_1256").
+        let sid: string;
+        let sliceX = 0;
+        let sliceZ = 0;
+        let hasSliceSuffix = false;
+        if (StructureStore.dirOf(raw) != null || StructureStore.formatOf(raw) != null) {
+            sid = raw;
+        } else {
+            const m = /^(.*)_(\d+)_(\d+)$/.exec(raw);
+            if (m != null) {
+                sid = m[1];
+                sliceX = Number(m[2]);
+                sliceZ = Number(m[3]);
+                hasSliceSuffix = true;
+            } else {
+                sid = raw;
+            }
+        }
+        const dir = StructureStore.dirOf(sid) ?? StructureStore.dirOf(raw.split("_")[0]);
+        const slices = StructureStore.slicesOf(sid) ?? StructureStore.slicesOf(raw.split("_")[0]);
+        const folder = dir == null ? NBTService.PATH : path.join(NBTService.PATH, dir);
+        const fmt = format ?? StructureStore.formatOf(sid);
+
+        if (fmt === "sgpk") {
+            return path.join(folder, sid + ".sgpk");
+        }
         const file = slices == null
             ? raw
-            : sliceFileName(sid, m == null ? 0 : Number(m[2]), m == null ? 0 : Number(m[3]), slices[0], slices[1]);
-        const folder = dir == null ? NBTService.PATH : path.join(NBTService.PATH, dir);
+            : sliceFileName(sid, sliceX, sliceZ, slices[0], slices[1]);
+        if (fmt === "mcstructure") {
+            return path.join(folder, file + ".mcstructure");
+        }
+        // Unregistered id: probe .sgpk first, then fall back to legacy .mcstructure.
+        const sgpkDirect = path.join(folder, sid + ".sgpk");
+        if (fs.existsSync(sgpkDirect)) return sgpkDirect;
+        if (file !== sid) {
+            const sgpkSlice = path.join(folder, file + ".sgpk");
+            if (fs.existsSync(sgpkSlice)) return sgpkSlice;
+        }
         return path.join(folder, file + ".mcstructure");
+    }
+
+    /** Detect the on-disk format of a structure / slice id. */
+    public static formatOf(saveid: string): StoredFormat {
+        return NBTService.filePath(saveid).toLowerCase().endsWith(".sgpk") ? "sgpk" : "mcstructure";
+    }
+
+    /** Size in bytes of the stored structure file, or -1 if missing. */
+    public static fileSize(saveid: string): number {
+        try {
+            return fs.statSync(NBTService.filePath(saveid)).size;
+        } catch {
+            return -1;
+        }
     }
 
     private static ensureDir(): void {
         fs.mkdirSync(NBTService.PATH, { recursive: true });
     }
 
-    /** Capture a region into a named structure file. */
-    public static save(saveid: string, area: Area3, ignoreBlocks = false, ignoreEntities = false): void {
-        if (saveid == null || saveid === "") throw new Error("NBTService.save: empty id");
-
+    /** Capture a region in-memory via mc.getStructure() and return its binary NBT bytes. */
+    public static captureBytes(area: Area3, ignoreBlocks = false, ignoreEntities = false): Buffer {
         let comp: NbtCompound | null = null;
         try {
             comp = mc.getStructure(
@@ -76,7 +119,24 @@ export default class NBTService {
         if (comp == null) {
             throw new Error("getStructure returned nothing for " + area.toString() + " (is the area loaded?)");
         }
-        NBTService.writeFile(saveid, comp);
+        return Buffer.from(new Uint8Array(comp.toBinaryNBT() as ArrayBuffer));
+    }
+
+    /** Capture a region into a named .mcstructure file. */
+    public static save(saveid: string, area: Area3, ignoreBlocks = false, ignoreEntities = false): void {
+        if (saveid == null || saveid === "") throw new Error("NBTService.save: empty id");
+        const bytes = NBTService.captureBytes(area, ignoreBlocks, ignoreEntities);
+        NBTService.ensureDir();
+        StructureStore.writeAtomic(NBTService.filePath(saveid, "mcstructure"), bytes);
+    }
+
+    /** Atomically write a pre-encoded .sgpk buffer to disk. */
+    public static writeSgpk(saveid: string, bytes: Buffer): string {
+        if (saveid == null || saveid === "") throw new Error("NBTService.writeSgpk: empty id");
+        NBTService.ensureDir();
+        const file = NBTService.filePath(saveid, "sgpk");
+        StructureStore.writeAtomic(file, bytes);
+        return file;
     }
 
     public static saveFromNBT(saveid: string, comp: NbtCompound): boolean {
@@ -176,6 +236,27 @@ export default class NBTService {
             // paste / load / undo must reproduce the snapshot cell for cell
             writeAir: true,
             // a restore may legitimately be far larger than a generated shape
+            restore: true,
+            onProgress: (done, total, written) => NBTService.reportProgress(caPlayer, done, total, written),
+        });
+    }
+
+    /** Place an already-decoded (and optionally already-transformed) StructureLayout at `pos`. */
+    public static async loadLayoutAsync(
+        caPlayer: CAPlayer,
+        layout: StructureLayout,
+        pos: Pos3,
+        mirror: string | number = "none",
+        rotation: number = 0
+    ): Promise<number> {
+        const batch = Number(Config_getNum("placeBatchBlocks", 2000));
+        const rot = typeof rotation === "number" ? rotation : parseFloat(String(rotation)) || 0;
+        const mir = String(mirror ?? "none");
+        const prepared = (rot !== 0 || (mir !== "none" && mir !== ""))
+            ? transformLayout(layout, { mirror: mir, rotation: rot })
+            : layout;
+        return placeLayoutAsync(prepared, pos, batch > 0 ? batch : 2000, {
+            writeAir: true,
             restore: true,
             onProgress: (done, total, written) => NBTService.reportProgress(caPlayer, done, total, written),
         });

@@ -21,6 +21,10 @@ import Paths from "../common/Paths";
  */
 
 export type StoreKind = "save" | "copy" | "undo" | "redo" | "public";
+export type StoredFormat = "sgpk" | "mcstructure";
+
+const STRUCTURE_EXT_RE = /\.(sgpk|mcstructure)$/i;
+const SLICE_EXT_RE = /^(.*?)(?:_(\d+)_(\d+))?\.(sgpk|mcstructure)$/i;
 
 /** Characters Windows refuses in a file name, plus control characters. */
 const ILLEGAL = /[\\/:*?"<>|\u0000-\u001f]/g;
@@ -56,6 +60,8 @@ export function folderPath(kind: StoreKind, playerName: string, displayName: str
 const INDEX = new Map<string, string>();
 /** sid -> [xSize, zSize]; lets a single-slice structure use `<sid>.mcstructure`. */
 const SLICES = new Map<string, [number, number]>();
+/** sid -> on-disk storage format ("sgpk" | "mcstructure"). */
+const FORMATS = new Map<string, StoredFormat>();
 /** xuid -> last known player name, so folders can be named after the player. */
 const NAMES = new Map<string, string>();
 /** public display id (folder) -> internal slice id */
@@ -75,6 +81,7 @@ export interface PublicEntry {
     /** Files present vs slices expected - a hand-copied structure is often incomplete. */
     present: number;
     complete: boolean;
+    format: StoredFormat;
     mtime: number;
 }
 
@@ -85,37 +92,48 @@ export interface SliceGroup {
     zSize: number;
     present: number;
     complete: boolean;
+    format: StoredFormat;
 }
 
 /**
- * Group the `.mcstructure` files of one folder into structures.
+ * Group the structure files (`.sgpk` and `.mcstructure`) of one folder into structures.
  *
- * A structure that fits in one slice is a single `<id>.mcstructure`; a bigger one is split
- * into `<id>_<x>_<z>.mcstructure`. Hand-copied public structures routinely arrive with only
- * some of the slices, so the caller needs to know whether the set is complete instead of
- * silently loading half a building.
+ * A `.sgpk` file is always a self-contained single-file package; a `.mcstructure` that fits
+ * in one slice is `<id>.mcstructure`, while a bigger one is split into `<id>_<x>_<z>.mcstructure`.
  */
 export function groupSlices(fileNames: string[]): SliceGroup[] {
-    const bySid = new Map<string, { files: string[]; maxX: number; maxZ: number }>();
+    const byKey = new Map<string, { sid: string; format: StoredFormat; files: string[]; maxX: number; maxZ: number }>();
     for (const file of fileNames) {
-        if (!/\.mcstructure$/i.test(file)) continue;
-        const m = /^(.*?)(?:_(\d+)_(\d+))?\.mcstructure$/i.exec(file);
+        if (!STRUCTURE_EXT_RE.test(file)) continue;
+        const m = SLICE_EXT_RE.exec(file);
         if (m == null) continue;
-        const sid = m[1];
-        const x = m[2] == null ? 0 : Number(m[2]);
-        const z = m[3] == null ? 0 : Number(m[3]);
-        const entry = bySid.get(sid) ?? { files: [], maxX: 0, maxZ: 0 };
+        const ext = m[4].toLowerCase() as StoredFormat;
+        // .sgpk files are single-file packages (never sliced as _x_z unless literally named so);
+        // keep the full stem for .sgpk so names like "house_1_2.sgpk" aren't misread as slice coords.
+        const sid = ext === "sgpk" ? file.replace(/\.sgpk$/i, "") : m[1];
+        const x = ext === "sgpk" ? 0 : (m[2] == null ? 0 : Number(m[2]));
+        const z = ext === "sgpk" ? 0 : (m[3] == null ? 0 : Number(m[3]));
+        const key = ext + ":" + sid;
+        const entry = byKey.get(key) ?? { sid, format: ext, files: [], maxX: 0, maxZ: 0 };
         entry.files.push(file);
         if (x > entry.maxX) entry.maxX = x;
         if (z > entry.maxZ) entry.maxZ = z;
-        bySid.set(sid, entry);
+        byKey.set(key, entry);
     }
     const out: SliceGroup[] = [];
-    for (const [sid, entry] of bySid) {
+    for (const entry of byKey.values()) {
         const xSize = entry.maxX + 1;
         const zSize = entry.maxZ + 1;
         const present = entry.files.length;
-        out.push({ sid, files: entry.files.sort(), xSize, zSize, present, complete: present >= xSize * zSize });
+        out.push({
+            sid: entry.sid,
+            files: entry.files.sort(),
+            xSize,
+            zSize,
+            present,
+            complete: present >= xSize * zSize,
+            format: entry.format,
+        });
     }
     return out;
 }
@@ -141,10 +159,11 @@ export const StructureStore = {
             const text = [
                 "公开结构：一个结构 = 一个文件夹，文件夹名就是菜单里显示的名字。",
                 "",
-                "    public/领地02号/<id>.mcstructure            ← 正确：放进文件夹",
-                "    public/领地02号/<id>_1_0.mcstructure        ← 大结构的多张切片要一起放进来",
+                "    public/领地02号/<id>.sgpk                   ← 推荐：SGPK 单文件，直接放进文件夹",
+                "    public/领地02号/<id>.mcstructure            ← 兼容：基岩原生格式",
+                "    public/领地02号/<id>_1_0.mcstructure        ← 原生大结构的多张切片要一起放进来",
                 "",
-                "- 直接把 .mcstructure 丢在 public/ 根目录是**不生效**的，菜单不会列出它；",
+                "- 直接把 .sgpk / .mcstructure 丢在 public/ 根目录是**不生效**的，菜单不会列出它；",
                 "  请先在 public/ 下建一个文件夹，再把文件放进去。",
                 "- 增删改文件后打开菜单即可刷新，不需要重启服务器。",
                 "",
@@ -163,11 +182,17 @@ export const StructureStore = {
         }
     },
 
-    /** Remember which folder a structure id lives in. */
-    register(sid: string, rel: string, xSize?: number, zSize?: number): void {
+    /** Remember which folder (and optionally slice count & format) a structure id lives in. */
+    register(sid: string, rel: string, xSize?: number, zSize?: number, format?: StoredFormat): void {
         if (!sid) return;
         INDEX.set(sid, rel.replace(/\\/g, "/"));
         if (xSize != null && zSize != null) SLICES.set(sid, [xSize, zSize]);
+        if (format != null) FORMATS.set(sid, format);
+    },
+
+    /** Registered format for a structure id, or null when not yet known. */
+    formatOf(sid: string): StoredFormat | null {
+        return FORMATS.get(sid) ?? null;
     },
 
     /** Map a user-facing id (a public folder name) to the internal slice id. */
@@ -253,6 +278,8 @@ export const StructureStore = {
 
     forget(sid: string): void {
         INDEX.delete(sid);
+        SLICES.delete(sid);
+        FORMATS.delete(sid);
     },
 
     /** Folder of a structure id, or null when it was never registered (legacy flat file). */
@@ -284,7 +311,15 @@ export const StructureStore = {
     },
 
     /** Create (if needed) and return the folder for a new structure. */
-    prepare(kind: StoreKind, playerName: string, displayName: string, sid: string, xSize = 1, zSize = 1): string {
+    prepare(
+        kind: StoreKind,
+        playerName: string,
+        displayName: string,
+        sid: string,
+        xSize = 1,
+        zSize = 1,
+        format?: StoredFormat
+    ): string {
         const rel = folderPath(kind, playerName, displayName, sid);
         const abs = path.join(Paths.NBT, rel);
         try {
@@ -293,7 +328,7 @@ export const StructureStore = {
             // fall back to the flat root rather than losing the structure
             return "";
         }
-        StructureStore.register(sid, rel, xSize, zSize);
+        StructureStore.register(sid, rel, xSize, zSize, format);
         return rel;
     },
 
@@ -341,7 +376,7 @@ export const StructureStore = {
             return true; // unreadable is not provably empty: never delete it
         }
         for (const entry of entries) {
-            if (entry.isFile() && /\.mcstructure$/i.test(entry.name)) return true;
+            if (entry.isFile() && STRUCTURE_EXT_RE.test(entry.name)) return true;
         }
         for (const entry of entries) {
             if (!entry.isDirectory()) continue;
@@ -358,9 +393,13 @@ export const StructureStore = {
      * structure sits is the file itself. `_legacy`/`_orphan` are skipped - those hold files that
      * the migration could not attribute and must not be resurrected by accident.
      */
-    scanFiles(): Map<string, string> {
+    /**
+     * Every structure file (.sgpk and .mcstructure) under data/nbt, mapped as
+     * file base name -> { rel, format }. When both exist for the same base name, .sgpk wins.
+     */
+    scanFileEntries(): Map<string, { rel: string; format: StoredFormat }> {
         const root = StructureStore.root();
-        const out = new Map<string, string>();
+        const out = new Map<string, { rel: string; format: StoredFormat }>();
         const walk = (abs: string, rel: string, depth: number) => {
             if (depth > 4) return;
             let entries: fs.Dirent[] = [];
@@ -374,13 +413,26 @@ export const StructureStore = {
                 if (entry.isDirectory()) {
                     if (entry.name === "_legacy" || entry.name === "_orphan") continue;
                     walk(path.join(abs, entry.name), childRel, depth + 1);
-                } else if (/\.mcstructure$/i.test(entry.name)) {
-                    const baseName = entry.name.replace(/\.mcstructure$/i, "");
-                    if (!out.has(baseName)) out.set(baseName, rel);
+                } else if (STRUCTURE_EXT_RE.test(entry.name)) {
+                    const isSgpkFile = /\.sgpk$/i.test(entry.name);
+                    const format: StoredFormat = isSgpkFile ? "sgpk" : "mcstructure";
+                    const baseName = entry.name.replace(STRUCTURE_EXT_RE, "");
+                    const prev = out.get(baseName);
+                    if (prev == null || (prev.format !== "sgpk" && format === "sgpk")) {
+                        out.set(baseName, { rel, format });
+                    }
                 }
             }
         };
         walk(root, "", 0);
+        return out;
+    },
+
+    scanFiles(): Map<string, string> {
+        const out = new Map<string, string>();
+        for (const [baseName, info] of StructureStore.scanFileEntries()) {
+            out.set(baseName, info.rel);
+        }
         return out;
     },
 
@@ -441,11 +493,11 @@ export const StructureStore = {
             if (dirent.isDirectory()) {
                 try {
                     mtime = fs.statSync(full).mtimeMs;
-                    files = fs.readdirSync(full).filter((f) => f.toLowerCase().endsWith(".mcstructure"));
+                    files = fs.readdirSync(full).filter((f) => STRUCTURE_EXT_RE.test(f));
                 } catch {
                     continue;
                 }
-            } else if (dirent.name.toLowerCase().endsWith(".mcstructure")) {
+            } else if (STRUCTURE_EXT_RE.test(dirent.name)) {
                 // A file dropped straight into public/ is NOT a published structure: the
                 // folder is the structure (and its name). Remember it so the menu can say so
                 // instead of failing later at load time.
@@ -467,7 +519,8 @@ export const StructureStore = {
                 const id = primarySeen ? dirent.name + "~" + group.sid : (dirent.isDirectory() ? dirent.name : group.sid);
                 primarySeen = true;
                 if (!force && cached != null && cached.mtime === mtime && cached.id === id
-                    && cached.present === group.present && cached.xSize === group.xSize && cached.zSize === group.zSize) {
+                    && cached.present === group.present && cached.xSize === group.xSize
+                    && cached.zSize === group.zSize && cached.format === group.format) {
                     out.push(cached);
                     continue;
                 }
@@ -482,13 +535,14 @@ export const StructureStore = {
                     zSize: group.zSize,
                     present: group.present,
                     complete: group.complete,
+                    format: group.format,
                     mtime,
                 });
             }
         }
         publicCache = out;
         for (const entry of out) {
-            StructureStore.register(entry.sid, path.posix.join("public", entry.folder), entry.xSize, entry.zSize);
+            StructureStore.register(entry.sid, path.posix.join("public", entry.folder), entry.xSize, entry.zSize, entry.format);
             StructureStore.alias(entry.id, entry.sid);
         }
         return out;
@@ -512,6 +566,7 @@ export const StructureStore = {
     clearIndex(): void {
         INDEX.clear();
         SLICES.clear();
+        FORMATS.clear();
         ALIAS.clear();
         publicCache = [];
     },

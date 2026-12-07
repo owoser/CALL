@@ -75,3 +75,39 @@ test('scanFiles maps every slice to the folder it really sits in', () => {
         rmSync(dir, { recursive: true, force: true });
     }
 });
+
+test('SGPK files protect player folders from pruning and backfill with format=sgpk', () => {
+    const { StructureStore, groupSlices } = require(STORE_MOD);
+    const dir = mkdtempSync(join(tmpdir(), 'call-sgpk-store-'));
+    const origRoot = StructureStore.root;
+    try {
+        mkdirSync(join(dir, 'bob', 'castle'), { recursive: true });
+        writeFileSync(join(dir, 'bob', 'castle', 'sid99.sgpk'), Buffer.from('SGPK'));
+        mkdirSync(join(dir, 'empty_user', 'copy', 'x'), { recursive: true });
+
+        StructureStore.root = () => dir;
+        assert.equal(StructureStore.hasAnyStructure(join(dir, 'bob')), true, '.sgpk counts as a structure');
+        const removed = StructureStore.pruneEmptyFolders();
+        assert.equal(removed, 1, 'only the truly empty folder is removed');
+        assert.equal(existsSync(join(dir, 'bob', 'castle', 'sid99.sgpk')), true, '.sgpk folder survives pruning');
+
+        const entries = StructureStore.scanFileEntries();
+        assert.deepEqual(entries.get('sid99'), { rel: 'bob/castle', format: 'sgpk' });
+
+        // groupSlices keeps full stem for .sgpk even when name ends with _digits_digits
+        const groups = groupSlices(['选区_1130_1256.sgpk', 'old_0_0.mcstructure', 'old_1_0.mcstructure']);
+        const sg = groups.find((g) => g.format === 'sgpk');
+        const mc = groups.find((g) => g.format === 'mcstructure');
+        assert.equal(sg.sid, '选区_1130_1256');
+        assert.equal(sg.xSize, 1);
+        assert.equal(sg.zSize, 1);
+        assert.equal(sg.complete, true);
+        assert.equal(mc.sid, 'old');
+        assert.equal(mc.xSize, 2);
+        assert.equal(mc.zSize, 1);
+        assert.equal(mc.complete, true);
+    } finally {
+        StructureStore.root = origRoot;
+        rmSync(dir, { recursive: true, force: true });
+    }
+});

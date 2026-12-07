@@ -1,5 +1,5 @@
 {
-  "version": 12,
+  "version": 13,
   "configs": {
     "enable": {
       "type": "boolean"
@@ -29,6 +29,13 @@
     },
     "displayLogo": {
       "type": "boolean"
+    },
+    "defaultSaveFormat": {
+      "type": "enum",
+      "values": [
+        "sgpk",
+        "mcstructure"
+      ]
     },
     "maxSaveStructure": {
       "type": "number"

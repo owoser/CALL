@@ -1,5 +1,8 @@
+import * as fs from "fs";
 import path from "path";
 import Config from "../common/Config";
+import { StructureLayout, encodeMcstructureFromLayout, parseStructureLayout } from "./NbtCodec";
+import { encodeSgpkFromLayout, mergeSliceLayouts } from "./SgpkCodec";
 import ExportService from "./ExportService";
 import StrFactory from "../util/StrFactory";
 import * as ProgressBar from "cli-progress";
@@ -110,6 +113,50 @@ export default class ExportOperation {
         }
 
         const outputName = options.Name == null ? structure.name : options.Name;
+        const targetType = String(options.type ?? "mcstructure").toLowerCase();
+        const srcFormat = structure.format ?? NBTService.formatOf(options.id);
+
+        // Pure-TS path: exporting to SGPK (from either format), or converting SGPK -> .mcstructure.
+        if (targetType === "sgpk" || srcFormat === "sgpk") {
+            try {
+                fs.mkdirSync(Config.EXPORT_PATH, { recursive: true });
+                let unified: StructureLayout;
+                if (srcFormat === "sgpk") {
+                    unified = parseStructureLayout(NBTService.readBytes(options.id));
+                } else {
+                    const areas = structure.getAreas();
+                    const slices: Array<{ offsetX: number; offsetZ: number; layout: StructureLayout }> = [];
+                    for (let x = 0; x < areas.length; x++) {
+                        for (let z = 0; z < areas[x].length; z++) {
+                            const bytes = NBTService.readBytes(options.id + "_" + x + "_" + z);
+                            slices.push({
+                                offsetX: areas[x][z].start.x - structure.area.start.x,
+                                offsetZ: areas[x][z].start.z - structure.area.start.z,
+                                layout: parseStructureLayout(bytes),
+                            });
+                        }
+                    }
+                    const lens = structure.area.getLens();
+                    unified = mergeSliceLayouts(slices, [lens[0], lens[1], lens[2]]);
+                }
+                const outExt = targetType === "sgpk" ? "sgpk" : "mcstructure";
+                const outFile = path.join(Config.EXPORT_PATH, outputName + "." + outExt);
+                const outBytes = targetType === "sgpk"
+                    ? (srcFormat === "sgpk" ? NBTService.readBytes(options.id) : encodeSgpkFromLayout(unified, outputName, [0, 0, 0]))
+                    : encodeMcstructureFromLayout(unified);
+                fs.writeFileSync(outFile, outBytes);
+                logger.info(
+                    Tr._c(
+                        "console.ExportOperation.start.success",
+                        `${options.id}`,
+                        `${path.join(process.cwd(), Config.EXPORT_PATH)}/${outputName}.${outExt}`
+                    )
+                );
+            } catch (e: any) {
+                logger.error("Export failed: " + (e?.message ?? String(e)));
+            }
+            return;
+        }
 
         const areas = structure.getAreas();
         const size = [areas[0].length, areas.length];

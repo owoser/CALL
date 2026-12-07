@@ -20,7 +20,7 @@
 import { cellIndex } from "./StructureOrder";
 import { remapStates } from "../structure/StateRemap";
 
-type NbtTag =
+export type NbtTag =
     | { type: 1; value: number }
     | { type: 2; value: number }
     | { type: 3; value: number }
@@ -365,6 +365,21 @@ export function toLittleEndian(buf: Buffer): Buffer {
 export function toBigEndian(buf: Buffer): Buffer {
     return toEndian(buf, false);
 }
+
+/** Encode a single Compound NbtTag as a standalone named-root binary NBT buffer. */
+export function encodeCompoundTag(tag: NbtTag, little = true): Buffer {
+    if (tag.type !== 10) throw new Error("encodeCompoundTag expects a compound tag");
+    const w = makeWriter(little);
+    w.u8(10);
+    w.utf("");
+    writePayload(w, tag, 10);
+    return w.done();
+}
+
+/** Decode a standalone binary NBT buffer (auto-detecting endianness) into a Compound NbtTag. */
+export function decodeCompoundTag(buf: Buffer): Extract<NbtTag, { type: 10 }> {
+    return parseRoot(buf);
+}
 // ------------------------------------------------- structure layout extraction
 /**
  * A structure template reduced to what placement needs.
@@ -400,6 +415,11 @@ export interface StructureLayout {
      * `structure.block_position_data.<cell> = { block_entity_data: {...} }`.
      */
     blockEntities?: Map<number, NbtTag>;
+    /**
+     * Optional secondary layer (waterlogged / liquid cells), mapped to palette indices.
+     * Kept for lossless .mcstructure <-> .sgpk round-trips.
+     */
+    liquids?: Array<{ cell: number; paletteIndex: number }>;
 }
 
 /** Convert a compound's entries while keeping each value's tag id. */
@@ -639,6 +659,12 @@ function scanBlockEntities(buf: Buffer): Map<number, NbtTag> | undefined {
 }
 
 export function parseStructureLayout(buf: Buffer): StructureLayout {
+    if (buf.length >= 4 && buf[0] === 0x53 && buf[1] === 0x47 && buf[2] === 0x50 && buf[3] === 0x4b) {
+        // Auto-dispatch StructGenPack (.sgpk) so every reader (load, paste, preview, public scan)
+        // handles both .sgpk and .mcstructure transparently.
+        const { parseSgpkLayout } = require("./SgpkCodec");
+        return parseSgpkLayout(buf);
+    }
     const root = parseRoot(buf);
 
     const sizeTag = child(root, "size");
@@ -650,10 +676,14 @@ export function parseStructureLayout(buf: Buffer): StructureLayout {
 
     const indicesTag = child(structureTag, "block_indices");
     let indices: number[] = [];
+    let liquidLayer: number[] = [];
     if (indicesTag != null && indicesTag.type === 9 && indicesTag.items.length > 0) {
         // layer 0 = blocks, layer 1 = liquids
         indices = numArray(indicesTag.items[0]);
         if (indices.length === 0) indices = numArray(indicesTag);
+        if (indicesTag.items.length > 1) {
+            liquidLayer = numArray(indicesTag.items[1]);
+        }
     } else {
         indices = numArray(indicesTag);
     }
@@ -677,8 +707,154 @@ export function parseStructureLayout(buf: Buffer): StructureLayout {
         }
     }
 
+    let liquids: Array<{ cell: number; paletteIndex: number }> | undefined;
+    if (liquidLayer.length > 0) {
+        const list: Array<{ cell: number; paletteIndex: number }> = [];
+        for (let i = 0; i < liquidLayer.length; i++) {
+            const p = liquidLayer[i];
+            if (p != null && p >= 0 && p < palette.length) {
+                list.push({ cell: i, paletteIndex: p });
+            }
+        }
+        if (list.length > 0) liquids = list;
+    }
+
     const blockEntities = parseBlockEntities(structureTag) ?? scanBlockEntities(buf);
-    return { size: [size[0], size[1], size[2]], indices, palette, blockEntities };
+    return { size: [size[0], size[1], size[2]], indices, palette, blockEntities, liquids };
+}
+
+/** Build a typed NbtTag from a NbtTypedValue scalar (for writing block states back to .mcstructure). */
+function typedValueToTag(v: NbtTypedValue): NbtTag {
+    switch (v.type) {
+        case 1: return { type: 1, value: Number(v.value) ? 1 : 0 };
+        case 2: return { type: 2, value: Number(v.value) | 0 };
+        case 3: return { type: 3, value: Number(v.value) | 0 };
+        case 4: return { type: 4, value: BigInt(Math.trunc(Number(v.value) || 0)) };
+        case 5: return { type: 5, value: Number(v.value) || 0 };
+        case 6: return { type: 6, value: Number(v.value) || 0 };
+        default: return { type: 8, value: String(v.value ?? "") };
+    }
+}
+
+/**
+ * Serialise a StructureLayout into a standard Bedrock little-endian .mcstructure buffer.
+ * Used when exporting a .sgpk structure back to .mcstructure for Structure Block interoperability.
+ */
+export function encodeMcstructureFromLayout(layout: StructureLayout, defaultVersion = 18163713): Buffer {
+    const [sx, sy, sz] = layout.size;
+    const total = sx * sy * sz;
+    const layer0: NbtTag[] = new Array(total);
+    const layer1: NbtTag[] = new Array(total);
+    for (let i = 0; i < total; i++) {
+        const v = layout.indices[i];
+        layer0[i] = { type: 3, value: v == null ? -1 : v };
+        layer1[i] = { type: 3, value: -1 };
+    }
+    if (layout.liquids != null) {
+        for (const liq of layout.liquids) {
+            if (liq.cell >= 0 && liq.cell < total) {
+                layer1[liq.cell] = { type: 3, value: liq.paletteIndex };
+            }
+        }
+    }
+
+    const paletteItems: NbtTag[] = layout.palette.map((entry) => {
+        const stateEntries: { name: string; tag: NbtTag }[] = [];
+        for (const k of Object.keys(entry.states ?? {}).sort()) {
+            stateEntries.push({ name: k, tag: typedValueToTag(entry.states[k]) });
+        }
+        return {
+            type: 10,
+            entries: [
+                { name: "name", tag: { type: 8, value: entry.name || "minecraft:air" } },
+                { name: "states", tag: { type: 10, entries: stateEntries } },
+                { name: "version", tag: { type: 3, value: entry.version || defaultVersion } },
+            ],
+        };
+    });
+
+    const posDataEntries: { name: string; tag: NbtTag }[] = [];
+    if (layout.blockEntities != null && layout.blockEntities.size > 0) {
+        for (const [cell, beTag] of layout.blockEntities.entries()) {
+            posDataEntries.push({
+                name: String(cell),
+                tag: {
+                    type: 10,
+                    entries: [{ name: "block_entity_data", tag: beTag }],
+                },
+            });
+        }
+    }
+
+    const root: NbtTag = {
+        type: 10,
+        entries: [
+            { name: "format_version", tag: { type: 3, value: 1 } },
+            {
+                name: "size",
+                tag: {
+                    type: 9,
+                    listType: 3,
+                    items: [
+                        { type: 3, value: sx },
+                        { type: 3, value: sy },
+                        { type: 3, value: sz },
+                    ],
+                },
+            },
+            {
+                name: "structure",
+                tag: {
+                    type: 10,
+                    entries: [
+                        {
+                            name: "block_indices",
+                            tag: {
+                                type: 9,
+                                listType: 9,
+                                items: [
+                                    { type: 9, listType: 3, items: layer0 },
+                                    { type: 9, listType: 3, items: layer1 },
+                                ],
+                            },
+                        },
+                        { name: "entities", tag: { type: 9, listType: 10, items: [] } },
+                        {
+                            name: "palette",
+                            tag: {
+                                type: 10,
+                                entries: [
+                                    {
+                                        name: "default",
+                                        tag: {
+                                            type: 10,
+                                            entries: [
+                                                { name: "block_palette", tag: { type: 9, listType: 10, items: paletteItems } },
+                                                { name: "block_position_data", tag: { type: 10, entries: posDataEntries } },
+                                            ],
+                                        },
+                                    },
+                                ],
+                            },
+                        },
+                    ],
+                },
+            },
+            {
+                name: "structure_world_origin",
+                tag: {
+                    type: 9,
+                    listType: 3,
+                    items: [
+                        { type: 3, value: 0 },
+                        { type: 3, value: 0 },
+                        { type: 3, value: 0 },
+                    ],
+                },
+            },
+        ],
+    };
+    return encodeCompoundTag(root, true);
 }
 // --------------------------------------------------- mirror / rotate support
 export interface TransformOptions {
@@ -805,5 +981,29 @@ export function transformLayout(layout: StructureLayout, options: TransformOptio
         if (changed) palette = next;
     }
 
-    return { size: outSize, indices: outIndices, palette, blockEntities };
+    let liquids: Array<{ cell: number; paletteIndex: number }> | undefined;
+    if (layout.liquids != null && layout.liquids.length > 0) {
+        liquids = [];
+        const plane = sz * sy;
+        for (const liq of layout.liquids) {
+            const x = Math.floor(liq.cell / plane);
+            const rest = liq.cell - x * plane;
+            const y = Math.floor(rest / sz);
+            const z = rest - y * sz;
+            let nx = mirrorX ? sx - 1 - x : x;
+            let nz = mirrorZ ? sz - 1 - z : z;
+            let rx = nx;
+            let rz = nz;
+            switch (rotation) {
+                case 90: rx = sz - 1 - nz; rz = nx; break;
+                case 180: rx = sx - 1 - nx; rz = sz - 1 - nz; break;
+                case 270: rx = nz; rz = sx - 1 - nx; break;
+                default: break;
+            }
+            if (rx < 0 || rx >= outSize[0] || rz < 0 || rz >= outSize[2]) continue;
+            liquids.push({ cell: cellIndex(rx, y, rz, outSz, sy), paletteIndex: liq.paletteIndex });
+        }
+    }
+
+    return { size: outSize, indices: outIndices, palette, blockEntities, liquids };
 }

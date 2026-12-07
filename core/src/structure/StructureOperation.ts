@@ -7,7 +7,7 @@ import * as fs from "fs";
 import Area3 from "../common/Area3";
 import CAPlayer from "../user/CAPlayer";
 import { Pos3 } from "../common/Pos3";
-import { Complex, Data, Structure } from "../common/Structure";
+import { Complex, Data, Structure, StructureFormat } from "../common/Structure";
 import StrFactory from "../util/StrFactory";
 import AreaOperation from "./AreaOperation";
 import { Pos } from "../temp/Pos";
@@ -100,10 +100,15 @@ export default class StructureOperation {
         }
     }
 
+    private static resolveSaveFormat(requested?: string): StructureFormat {
+        const raw = String(requested ?? Config.get(Config.GLOBAL, "defaultSaveFormat", "sgpk") ?? "sgpk").trim().toLowerCase();
+        return raw === "mcstructure" || raw === "mc" ? "mcstructure" : "sgpk";
+    }
+
     public static save(
         output: CommandOutput,
         caPlayer: CAPlayer,
-        res: { Name: any }
+        res: { Name?: any; saveFormat?: string }
     ) {
         const player = caPlayer.$;
         let name = res.Name;
@@ -111,6 +116,7 @@ export default class StructureOperation {
         if (StrFactory.isLegalName(name)) {
             name = `save_${system.getTimeStr()}`;
         }
+        const format = StructureOperation.resolveSaveFormat(res.saveFormat);
         AreaOperation.hasArea(caPlayer); //throw
         let maxNum = Config.get(Config.GLOBAL, "maxSaveStructure");
         if (Object.keys(data.saveList).length >= maxNum) {
@@ -122,7 +128,7 @@ export default class StructureOperation {
                 )
             );
         }
-        let st = new Structure(caPlayer.settings.area, name);
+        let st = new Structure(caPlayer.settings.area, name, false, format);
         StructureService.save(
             caPlayer,
             st,
@@ -131,16 +137,26 @@ export default class StructureOperation {
             (structid: string, data: Data) => {
                 data.saveList[`${structid}`] = st;
                 Config.set(Config.STRUCTURES, `private.${player.xuid}`, data);
-                tell(online(player.xuid), StrFactory.cmdSuccess(
-                    Tr._(
-                        player.langCode,
-                        "dynamic.StructureOperation.save.s4",
-                        Area3.fromArea3D(data.saveList[structid].area),
-                        structid,
-                        name
-                    )
-                ), MsgType.RAW);
-            }
+                const bytes = NBTService.fileSize(structid);
+                const sizeNote = bytes >= 0
+                    ? (bytes < 1024 ? ` (${bytes} B)` : ` (${(bytes / 1024).toFixed(1)} KB)`)
+                    : "";
+                const baseMsg = Tr._(
+                    player.langCode,
+                    "dynamic.StructureOperation.save.s4",
+                    Area3.fromArea3D(data.saveList[structid].area),
+                    structid,
+                    name
+                );
+                const fmtLine = Tr._(
+                    player.langCode,
+                    "dynamic.StructureOperation.save.formatLine",
+                    format.toUpperCase() + sizeNote
+                );
+                tell(online(player.xuid), StrFactory.cmdSuccess(baseMsg + "\n" + fmtLine), MsgType.RAW);
+            },
+            "save",
+            format
         ).catch((e) => {
             tell(online(player.xuid), StrFactory.cmdErr(describeError(e)), MsgType.RAW);
         });
@@ -172,7 +188,7 @@ export default class StructureOperation {
             if (st == null) {
                 throw new Error("找不到结构：" + res.id + "（私有结构用 id，公共结构用文件夹名）");
             }
-            structure = new Structure(st.area, st.name, st.isPublic);
+            structure = new Structure(st.area, st.name, st.isPublic, st.format);
         }
         let pos: Pos3;
         if (res.IntPos == null) {
@@ -351,6 +367,26 @@ export default class StructureOperation {
         let bad = 0;
         for (const e of scanned) {
             const id = e.id ?? e.name;
+            if (e.format === "sgpk") {
+                const file = NBTService.pathOf(e.sid);
+                let exists = false;
+                let sizeKb = "";
+                try {
+                    const st = fs.statSync(file);
+                    exists = st.isFile();
+                    sizeKb = st.size < 1024 ? ` (${st.size} B)` : ` (${(st.size / 1024).toFixed(1)} KB)`;
+                } catch {
+                    exists = false;
+                }
+                if (exists) {
+                    ok++;
+                    lines.push("✔ " + id + "  SGPK  单文件齐全" + sizeKb);
+                } else {
+                    bad++;
+                    lines.push("✘ " + id + "  SGPK  文件缺失  目录:" + StructureStore.absDir(e.sid));
+                }
+                continue;
+            }
             const missing: string[] = [];
             for (let z = 0; z < e.zSize; z++) {
                 for (let x = 0; x < e.xSize; x++) {
@@ -366,7 +402,7 @@ export default class StructureOperation {
             }
             if (missing.length === 0) {
                 ok++;
-                lines.push("✔ " + id + "  " + e.xSize + "x" + e.zSize + "  " + e.present + " 片齐全");
+                lines.push("✔ " + id + "  MCSTRUCTURE  " + e.xSize + "x" + e.zSize + "  " + e.present + " 片齐全");
             } else {
                 bad++;
                 lines.push("✘ " + id + "  缺 " + missing.length + "/" + (e.xSize * e.zSize) + " 片（" + missing.join(" | ") + "）  目录:" + StructureStore.absDir(e.sid));
@@ -400,7 +436,7 @@ export default class StructureOperation {
         ];
         puArr.forEach((v: any) => {
             arr[1].push(
-                Format.Bold + Format.MinecoinGold + v.id + Format.Clear,
+                Format.Bold + Format.MinecoinGold + v.id + Format.Clear + " " + Format.Aqua + "[" + String(v.format ?? "mcstructure").toUpperCase() + "]" + Format.Clear,
                 [
                     Format.Gray +
                         Tr._(
@@ -419,7 +455,7 @@ export default class StructureOperation {
         });
         prArr.forEach((v: any) => {
             arr[3].push(
-                Format.Bold + Format.MinecoinGold + v.id + Format.Clear,
+                Format.Bold + Format.MinecoinGold + v.id + Format.Clear + " " + Format.Aqua + "[" + String(v.format ?? "mcstructure").toUpperCase() + "]" + Format.Clear,
                 [
                     Format.Gray +
                         Tr._(
