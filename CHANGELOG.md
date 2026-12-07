@@ -11,6 +11,34 @@ is no longer maintained upstream. The 3.0.0 line targets **LeviLamina 26.51.x** 
 See [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) for the platform behaviour these
 fixes are based on.
 
+## [4.1.0]
+
+新增 **StructGenPack（`.sgpk` v1.1）** 原生结构格式、**已保存/公共结构预览与全魔杖微调**、**粘贴魔杖防误触**开关，并将 **HologramLib** 升级为启动强前置校验。
+
+### StructGenPack（`.sgpk`）格式支持与双格式兼容
+
+- 集成开源格式 [StructGenPack](https://github.com/Cascatelle/StructGenPack)（线格式 v1.1 / 规范 v1.2.0，`Copyright (c) 2026 Cascatelle`，MIT 许可），零第三方依赖纯 TypeScript 编解码（支持全部 7 种 Chunk 模式 + Flat 模式 + 块内去重 + Section 6 含水层 + Section 7 方块实体 + CRC32 校验）。
+- 复制剪贴板、撤销/重做与堆叠等内部快照默认采用单文件 `.sgpk`；手动 `/ca save` 与保存表单默认 `sgpk`（可通过配置项 `defaultSaveFormat` 改为 `mcstructure`，保存表单内也可随时切换并附格式对比说明）。
+- 完全兼容旧有 `.mcstructure` 私有/公共结构文件；`/ca export` 与 `/ca import` 均支持 `.sgpk` 与 `.mcstructure`，启动日志新增输出 SGPK 线格式与 spec 版本。
+- 预留含水方块（额外图层）写回桥接 `ExtraBlock`，`.sgpk` 自动完整保存含水层数据。
+
+### 加载保存的结构支持预览与魔杖微调
+
+- 新增 `/ca preview load <id> [x y z] [旋转角度] [镜像]`（简写 `/ca pv ld`），支持直接预览私有保存结构与 `data/nbt/public/` 公共结构（`.sgpk` 与 `.mcstructure` 均支持），**不覆盖玩家剪贴板**，空剪贴板也可正常使用。
+- 结构管理菜单的加载表单新增「**先预览再粘贴**」开关（默认开启，关闭可切回直接落地）。
+- 预览期间可直接用**预览魔杖**（右键旋转 90° / 左键换落点 / 潜行左键取消）、**调整魔杖**（按点击面或视线微调 ±1 格 / 左键切换原地与绕落点基准）、**粘贴魔杖**（确认落地并自动结束本次预览，支持 `/ca undo` 精确撤销）。
+
+### 粘贴魔杖防误触（`无预览粘贴`，默认关闭）
+
+- 玩家「设置 → 其他设置」新增开关「**无预览粘贴**」（`pasteWithoutPreview`，默认 `false`），配置模板同步升级 `version: 13 → 14`（旧配置启动时自动迁移保留原值）。
+- 关闭时，未开启预览直接点击粘贴魔杖（左/右键、点方块/点空气）会被拦截并在聊天栏提醒先使用预览魔杖确认位置；开启后恢复直接粘贴行为。手动 `/ca paste` 不受影响。
+- `/ca setting set` 改动设置后立即落盘持久化。
+
+### HologramLib 启动强前置校验
+
+- 修复 `Holo.ts` 在 LSE 中因 `ll.import` 返回桩函数导致的缺失检测假阳性（先经 `ll.hasExported` 校验）。
+- 未安装或未成功加载 HologramLib 时，CALL 将拒绝启动并抛出明确错误，输出 HologramLib 的 GitHub 仓库、Releases 下载页与 `lip` 安装命令。
+
 ## [4.0.4]
 
 修复重启之后旧结构加载不了的问题。**数据没有丢，升级后会自动恢复。**
