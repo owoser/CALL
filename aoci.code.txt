@@ -122,11 +122,12 @@ BlockView.ts[IB8L]: F:假方块视图：单格/批量/SNBT/方块实体下发与
 BossBar.ts[IM6M]: F:血条封装：创建、改标题、改进度、移除，只操作自己创建的 id | R:code:core/src/holo/Holo.ts | A:BossBar.add/remove | S:绝不调用 bossBarRemoveAll，那会清掉其他插件的血条
 FakeBlocks.ts[IR9M]: F:假方块批量适配：12KB 段预算打包、按真实方块还原并区分 restored/direct/skipped（含未加载与解析失败原因）、状态串键去引号与库计数解析 | R:code:holo/Holo.ts,code:structure/BatchSender.ts | A:packCells、restoreDetailed、isPackableId、unquoteStateKeys、parseStats | S:段预算必须远低于 16KB 传参上限；读不到的格子要按原因计数，不能一律静默跳过
 Holo.ts[IB9L]: F:库桥接：ll.import 调用、能力缓存与错误归类 | R:code:core/src/holo/HoloCompat.ts | A:call、available、status | S:调用前先判存在，失败不抛给上层
-HoloCompat.ts[IR8L]: F:库能力探测：按导出面判定 bridge/swing/fakeStates/batch/nearPass/nearBlockMode/fakeEntity/snbt | R:code:core/src/holo/Holo.ts | A:HoloCaps、CAP_EXPORTS、status、probe、describe | S:能力判定只看导出是否存在，不看版本号
+HoloCompat.ts[IR8L]: F:库能力探测：按导出面判定 bridge/swing/fakeStates/batch/nearPass/nearBlockMode/fakeEntity/snbt 与可选 extraBlock，输出启动摘要与诊断 | R:code:core/src/holo/Holo.ts,code:core/src/holo/ExtraBlock.ts | A:HoloCaps、CAP_EXPORTS、status、probe、describe | S:能力判定只看导出是否存在不看版本号；extraBlock 走 ExtraBlock.available()
 ItemDisplay.ts[IM5S]: F:用 item display 做假方块预览：固定姿态参数并走无缝创建接口 | R:code:core/src/holo/Holo.ts | A:BLOCK_MODE、itemDisplayCreateSeamless | S:先创建再 SetMode 会重生显示并错位；坐标是底部中心，y 取整、x/z 取 +0.5
 Wireframe.ts[IU8M]: F:选区与预览线框：在客户端画 DebugShape，尺寸不变时用移动而非重建 | R:code:core/src/holo/HoloCompat.ts | A:Box、COLOR、PARK_DISTANCE | S:不要给形状设时长，旧实现在客户端留下过幽灵计时实体；标签总是原地改写
 PasteSync.ts[IR7S]: F:粘贴后客户端重画：优先从 Players.dataMap 枚举在线玩家，对半径内玩家先 blockFakeSetNbt 再 blockFakeSetBlockEntity，并分开统计在线/同维度/半径内/推送/失败 | R:code:holo/BlockView.ts,code:user/Players.ts | A:afterBlockEntity、stats | S:枚举优先用自家注册表（全局 getOnlinePlayers 曾返回 0），行尾标注 via=registry|api
 NearBlocks.ts[IR7L]: F:可穿视觉适配：进入=清假方块+物品显示方块模式（锚点在格子中心、可缩放、只对本人可见），离开=itemDisplayDestroy 由调用方还原 | R:code:holo/HoloCompat.ts,code:structure/PreviewScene.ts | A:available、reason、blockModeAvailable、enter(scale,blockOffset)、leave、clearAll、stats | S:offY 是模型单位，不要拿它当"半格"；直接用 (x+0.5,y+0.5,z+0.5)
+ExtraBlock.ts[IR8L]: F:第二方块层（含水/液体层）桥接：经 ll.hasExported 探测可选 C++ RemoteCall 导出，支持写入含水层、清理残留水层与状态 SNBT 序列化 | R:code:core/src/holo/HoloCompat.ts,code:core/src/structure/StructurePlacement.ts | A:ExtraBlock、statesSnbtOf、available、set、clear | S:须先 ll.hasExported 再 ll.import，避免空壳 stub 误报；Log 懒加载保离线单测
 
 ===E:/code/LL3/Plugins/CALL/core/src/io/===
 ExportOperation.ts[AD5S]: F:导出编排：纯 TS 支持导出 sgpk 及 sgpk→mcstructure 双向互转，mcstructure→mcstructure 沿用 CLI | R:code:core/src/io/SgpkCodec.ts,code:core/src/io/NbtCodec.ts | A:start、oldStart | S:源为 sgpk 或目标为 sgpk 时走纯 JS 路径不依赖外部 CLI
@@ -138,7 +139,7 @@ StructureNBT.ts[PD6T]: F:.mcstructure 的 NbtCompound 构造器：format_version
 StructureOrder.ts[PD8T]: F:Bedrock 结构文件线性索引与坐标互转（ZYX 序，Z 变化最快） | R:code:core/src/io/StructureNBT.ts | A:cellIndex/cellCoords | S:索引公式是文件格式规范而非约定；用 Y 最快会把每个结构转置
 Utils.ts[RD6T]: F:结构转换助手 CALL-CLI.exe 的绝对路径导出 | R:code:assets/bin/CALL-CLI.exe,code:core/src/common/Config.ts | A:CLI_EXE_PATH | S:BIN_PATH 自 3.0 起已是绝对路径，别再拼 process.cwd()，否则换工作目录即失踪
 ZipStore.ts[PD7S]: F:仅 STORE 的极简 ZIP 写出器与目录收集，用来生成可直接双击的 .mcaddon/.mcpack | R:code:core/src/common/Paths.ts | A:createStoreZip、collectEntries | S:不压缩也不分卷，条目顺序即写入顺序；CRC32 必须与实际字节一致
-SgpkCodec.ts[PD9L]: F:纯 TS 实现 StructGenPack (SGPK) v1.1 完整编解码（MIT 授权）：7 种区块模式/整条/去重/分包/CRC32/附加层/方块实体，及 StructureLayout 拼片与切窗桥接 | R:code:core/src/io/NbtCodec.ts,code:core/src/io/StructureOrder.ts | A:isSgpk、encodeSgpk、openSgpk、readSgpkSummary、encodeSgpkFromLayout、parseSgpkLayout、mergeSliceLayouts、sliceLayout | S:零第三方依赖（仅 node:zlib）；0 号调色板固定为空气且空格写 -1；与官方 conformance 哈希严格一致
+SgpkCodec.ts[PD9L]: F:纯 TS 实现 StructGenPack (SGPK) v1.1 编解码（MIT 授权）：7 种区块模式/整条/去重/分包/CRC32/附加层/方块实体及 StructureLayout 拼片切窗 | R:code:core/src/io/NbtCodec.ts,code:core/src/io/StructureOrder.ts | A:isSgpk、encodeSgpk、openSgpk、readSgpkSummary、mergeSliceLayouts、sliceLayout | S:零第三方依赖（仅 node:zlib）；0 号调色板固定为空气；sliceLayout 须同步映射 liquids
 
 ===E:/code/LL3/Plugins/CALL/core/src/lib/three-math/===
 Box2.ts[LG3S]: F:three.js Box2 的 TS 拷贝：二维 AABB 的 min/max、并集与相交判定 | R:code:core/src/lib/three-math/Vector2.ts | A:min/max、union/intersect | S:属于 vendored 上游 three.js 拷贝，升级须整组替换；局部手改会在下次同步时丢失
@@ -169,7 +170,7 @@ ShapeService.ts[SM8L]: F:选区形状显示：structure_block 线框的创建/�
 ===E:/code/LL3/Plugins/CALL/core/src/structure/===
 AreaDisplayerService.ts[SM9L]: F:选区显示协调：按模式选择 shape/block 显示并处理玩家进出维度 | R:code:core/src/plugin/ShapeService.ts | A:sync、clear、refresh | S:维度变化要清理，避免跨维度残留
 AreaOperation.ts[AU8L]: F:选区操作：两点选区、展开、复制/剪切与输出提示；解析阶段的调试输出用 [DBG] | R:code:core/src/common/Selection.ts,code:core/src/structure/Clipboard.ts | A:select、expand、copy、dropSelection | S:跨维度不许抛异常，要清空并提示
-BasicTranslOperation.ts[AD6M]: F:基础平移/翻转/旋转操作：对选区或结构做位移、镜像与旋转并回显结果 | R:code:core/src/structure/StructureService.ts,code:core/src/structure/Rotate.ts | A:transform 与 fillCommand 调用 | S:变换后须先算目标占用区再落块，直接按原尺寸写会覆盖邻区
+BasicTranslOperation.ts[AD6M]: F:基础平移/翻转/旋转/堆叠操作：move/rote/mirror 经 undoSave、stack 经 save 均以单文件 SGPK 暂存并落块 | R:code:core/src/structure/StructureService.ts,code:core/src/structure/Rotate.ts | A:move、rote、mirror、stack、sErgod | S:变换后须先算目标占用区再落块；stack 临时结构用完异步删除
 BatchSender.ts[MS9L]: F:批量发送节拍器：per-tick 预算、按 owner 取消与排队 | R:code:core/src/holo/BlockView.ts | A:configure、request、cancelOwner | S:全局 8 包/刻，不要另开节流
 BlockEditerOperation.ts[EU4T]: F:/ca block 子命令：编辑器表单入口与按 NBT 写入单方块 | R:code:core/src/view/BlockEditerForm.ts | A:start | S:无子命令即直接编辑，menu 走表单；两条分支的 IntPos 语义相同
 ChunkOperation.ts[ER3T]: F:/ca chunk 子命令：强制刷新玩家周围区块并回显成功 | R:code:core/src/user/PlayerManager.ts | A:start | S:它只是提示刷新，真正的加载由 tickingarea 租约负责
@@ -182,11 +183,11 @@ PreviewHud.ts[DU6S]: F:预览 HUD 纯函数：倒计时文案与样式、手势�
 PreviewHudLock.ts[DU5T]: F:动作条占用锁：预览倒计时期间占位，选区提示让出，避免每秒互相覆盖 | R:code:core/src/structure/AreaDisplayerService.ts | A:hold/release | S:锁短时且须成对释放，泄漏会让选区提示长期不显示
 PreviewOperation.ts[AU7L]: F:预览操作：构建/旋转/移动/粘贴前等待清理，取消与命令入口的护栏 | R:code:core/src/structure/PreviewScene.ts | A:start、cancel、cancelFor、rotate、move | S:先停喂再等排空；等待时长走 dbg
 PreviewPlan.ts[DU8M]: F:纯规划：格子到世界坐标的映射与差量，并按真实角度重算带状态方块的 id 与 SNBT | R:code:structure/StateRemap.ts,code:structure/SurfaceExtract.ts | A:planCells、diffPlacement | S:提取恒 0°，状态重映射必须在这里做；每个 palette 条目每角度只算一次
-PreviewScene.ts[AU9L]: F:预览场景：三模式构建、计划即记账、取消先停喂再等排空；靠近可穿自管理，调试计数用 [DBG] | R:code:core/src/holo/NearBlocks.ts,code:core/src/structure/NearWindow.ts | A:build、enqueue、pump、syncNear、releaseCubes、detachScene | S:NEAR_Y_BASELINE=-0.09 为实测基准；releaseCubes 必须早于差分
+PreviewScene.ts[AU9L]: F:预览场景：三模式构建、单文件 .sgpk 去重解析与懒加载分窗缓存（sgpkCache）、靠近可穿自管理、计划即记账与防残留取消 | R:code:core/src/holo/NearBlocks.ts,code:core/src/io/SgpkCodec.ts | A:gatherInfo、readAll、loadSlice、build、enqueue、pump、syncNear、releaseCubes | S:大 .sgpk 剪贴板须按 sgpkWindow 切窗而非重复绘制；NEAR_Y_BASELINE=-0.09
 Rotate.ts[KD8M]: F:旋转与镜像数学：偏移变换、枢轴平移与旋转后的目标脚印 | R:code:core/src/structure/Clipboard.ts | A:rotateOffset、rotatedUnion | S:锚点固定在目标盒最小角，旋转只转盒内图案，不翻到反侧
 StructureOperation.ts[CG8L]: F:结构操作：save 支持默认 sgpk 与 mcstructure 格式及体积回执、load 双格式兼容、publicCheck/list 显示格式标注、复制/粘贴/撤销/重做 | R:code:structure/StructureService.ts,code:common/Dimension.ts | A:save、load、publicCheck、list、copy、paste、undo、redo | S:撤销必须用快照的 area.start（含 dimid）；未指定格式时按 defaultSaveFormat（默认 sgpk）
-StructurePlacement.ts[IR9L]: F:逐格放置：调色板转 NBT 写入（version=0 时探测运行期默认方块版本保状态）、方块实体二次应用、越界与不可写校验、批量让出 | R:code:io/NbtCodec.ts,code:holo/PasteSync.ts | A:placeLayoutAsync、placeBytesAsync、placeNbtAsync | S:SGPK 不存基岩内部 version，须用运行期探测版本避免状态被降级重置；写入后必须回读验证
-StructureService.ts[CS9L]: F:结构主流程：save 支持单文件 sgpk 拼片写入与 mcstructure 切片写入，load 对大 sgpk 按 64×64 租约切窗放置，delete/migrateStore/publicSizeOf 全双格式兼容 | R:code:structure/NBTService.ts,code:structure/StructureStore.ts,code:io/SgpkCodec.ts | A:traversal、save、load、paste、delete、migrateStore、publicSizeOf | S:sgpk 单文件保存须先逐片采集再合并落盘；migrateStore 须同时回填 sgpk 与 mcstructure
+StructurePlacement.ts[IR9L]: F:逐格放置：调色板转 NBT 写入（探测运行期方块版本）、方块实体二次应用、容器清空、含水层经 ExtraBlock 写回与残留清理、批量让出 | R:code:io/NbtCodec.ts,code:holo/ExtraBlock.ts,code:holo/PasteSync.ts | A:placeLayoutAsync、placeBytesAsync、placeNbtAsync | S:SGPK 缺 version 须用运行期探测版本；有桥接时写含水并在 writeAir 覆盖时清残留水层
+StructureService.ts[CS9L]: F:结构主流程：save 支持单文件 sgpk 与 mcstructure，copy/undo/redo 固定走单文件 sgpk，load 按总尺寸整体旋转与 64×64 租约切窗放置 | R:code:structure/NBTService.ts,code:structure/StructureStore.ts,code:io/SgpkCodec.ts | A:traversal、save、otherSave、load、paste、pop、delete、migrateStore | S:内部快照（copy/undo/redo）固定 SGPK 且兼容历史 .mcstructure；migrateStore 须双格式回填
 StructureStore.ts[CS9L]: F:结构仓库布局：支持 .sgpk 与 .mcstructure 的目录规范、id→文件夹/切片/格式内存索引、hasAnyStructure 防误删、scanFileEntries 与公开目录双格式扫描 | R:code:structure/NBTService.ts | A:prepare、register、formatOf、dirOf、slicesOf、scanFileEntries、groupSlices、pruneEmptyFolders、scanPublic | S:hasAnyStructure 必须同时识别 .sgpk 与 .mcstructure，否则空目录清理会误删 .sgpk 文件夹；.sgpk 保持完整文件名不拆 _x_z
 SurfaceExtract.ts[AU8L]: F:表面抽取：从切片取得预览方块，导出描述符与非引号状态串 SNBT | R:code:structure/StateRemap.ts | A:extractSurface、descriptorOf、blockSnbtOf | S:状态键白名单必须允许 ':'（箱子是 minecraft:cardinal_direction），否则该格退回批量通道、朝向永远默认
 TextureOperation.ts[EU3T]: F:/ca texture 子命令：把准星方块记入纹理选择器的 A/B 槽 | R:code:core/src/user/SettingsOperation.ts | A:start | S:只写 settings.texture 的 a/b 槽，方块名须先经 BlockType 规范化
@@ -263,6 +264,7 @@ plugin.md[SG6M]: F:形状包开发须知：文件结构、必须导出的定义�
 shape.md[SG6L]: F:形状包 API：export_cmd 生成函数与表单函数的签名、参数与示例 | R:code:docs/dev/plugin.md | A:导出函数 | S:签名与 Plugin.ts 的 IPlugin 契约绑定，参数顺序变更属破坏性改动
 pitfalls.md[SG9T]: F:真机台账：A–G 分类症状→根因→修法→验证，含 P0 语言包、C33–C43、C44 重启后索引丢失 | R:code:docs/dev/architecture.md,code:AGENTS.md | A:A–G 各表 | S:新增条目必须写可执行的验证方式
 release.md[SG7T]: F:发版规范：触发授权、前置闸门清单（含 check:version）、版本策略、产物约定、单次发布步骤、事故恢复与禁止项 | R:code:scripts/check-version.mjs,code:CHANGELOG.md | A:第 3 节前置清单、第 5 节发布动作、第 8 节禁止项 | S:未获维护者明确指令不得发版；发布包不入库；变更日志顶部段落须等于当前版本
+extra-block-bridge.md[SG6T]: F:含水层写入桥接开发规范：定义 CALL 探测的 RemoteCall 契约与约 30 行 LeviLamina C++ 参考实现（BlockSource::setExtraBlock）及验证步骤 | R:code:core/src/holo/ExtraBlock.ts,code:docs/user/known-limitations.md | A:RemoteCall 契约、C++ 参考实现、验证方式 | S:导出名与参数顺序须与 ExtraBlock.ts 的 CANDIDATES 严格一致
 
 ===E:/code/LL3/Plugins/CALL/docs/other/===
 debug.md[DG7L]: F:问题反馈指引：反馈渠道（QQ 群 / Issues）、需要的版本/环境/日志信息与"掉线"分类判断 | R:code:docs/user/known-limitations.md | A:反馈渠道表与信息清单 | S:QQ 群链接与 Issues 必须同时给出
@@ -271,13 +273,13 @@ question.md[DG3L]: F:常见问题：菜单/工具获取、选区、导入导出�
 update.md[DG8L]: F:更新日志页：手动更新步骤与版本速览表 | R:code:CHANGELOG.md | A:如何更新与版本表 | S:版本表要随发版追加
 
 ===E:/code/LL3/Plugins/CALL/docs/user/===
-config.md[DG9L]: F:配置参考：分组说明 + 每键含义（含 defaultSaveFormat 默认 sgpk、只认 call:*、升级自动重排版并备份） | R:code:assets/configs.default.jsonc | A:基础/结构/预览各表 | S:新增键必须同时进 check.jsonc 与模板，并让 check:docs 通过
+config.md[DG9L]: F:配置参考：分组说明 + 每键含义（含 defaultSaveFormat 默认 sgpk、说明内部快照固定 sgpk、升级自动重排版并备份） | R:code:assets/configs.default.jsonc | A:基础/结构/预览各表 | S:新增键必须同时进 check.jsonc 与模板，并让 check:docs 通过
 format.md[SG6T]: F:文档格式约定：指令参数记法 param:type 与参数类型表 | R:code:docs/user/function/area.md | A:参数类型表 | S:全站命令示例按此记法书写，另立一套会让示例与实现脱节
 install.md[DG2L]: F:安装说明：环境要求（含 HologramLib 及其下载/仓库链接与发布包名）、前置库章节、安装步骤与验证 | R:code:docs/user/introduction.md,code:README.md | A:环境要求/前置库/安装步骤/首次启动 | S:前置库章节必须给出对应平台线的发布包名与 lip 命令
 introduction.md[DG1L]: F:插件介绍：环境要求表（BDS/LL/LSE/HologramLib）、能力概览与 1.x 差异 | R:code:README.md | A:运行环境与功能列表 | S:前置库 HologramLib 必列；版本号随发版更新
 migrate.md[DG2S]: F:升级指南：目录布局迁移、配置键变更与已知限制（含水方块变干，方块实体内容会保存） | R:code:docs/user/config.md | A:1.x/2.0→3.x→4.0.0 步骤 | S:autoUpdate 等已删键要在文中说明
 tools.md[DG8S]: F:工具物品说明：六个工具用法、预览三模式与靠近可穿（含状态方块与容器）、点击空气、结构存放 | R:code:docs/user/config.md,code:docs/user/known-limitations.md | A:工具表与各专题段 | S:靠近可穿覆盖带状态/方块实体格子，勿再写"不参与"
-known-limitations.md[SG9T]: F:已知限制总表：画/展示框、方块实体内容（会保存，仅液体层不处理）、规模上限与区块加载 | R:code:docs/user/tools.md | A:各限制分节 | S:与实现一致；容器结论已由 ca.containerCopyRoundTrip 钉住
+known-limitations.md[SG9T]: F:已知限制总表：画/展示框、方块实体（完整保留）、含水方块（SGPK 已无损存储，写回依赖可选 C++ 桥接）、规模上限与区块加载 | R:code:docs/dev/extra-block-bridge.md,code:docs/user/tools.md | A:各限制分节 | S:与实测一致；容器与含水层采集均已由 live 用例钉住
 
 ===E:/code/LL3/Plugins/CALL/docs/user/function/===
 area.md[SG6T]: F:选区使用说明：a/b 两点设置、清除与显示选区 | R:code:core/src/structure/AreaOperation.ts | A:设置选区a点 | S:不给坐标时取脚下方块，与实现里向下扫描非空气块的规则一致
