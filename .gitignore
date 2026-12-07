@@ -8,6 +8,9 @@
 todo.md
 start.bat
 
+# DSH harness config (machine-local: absolute paths to the AOCI binary and this repo)
+.dsh/
+
 # C# helper tool (CALL-CLI) build artefacts
 cli/.idea
 cli/CALL-CLI/obj
