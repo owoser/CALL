@@ -2,8 +2,8 @@
  * StructGenPack (SGPK) v1.1 pure TypeScript encoder & decoder.
  *
  * Format specification and reference algorithm adapted from Cascatelle/StructGenPack
- * (authorized under the MIT License). Zero third-party dependencies — relies solely on
- * Node's built-in `zlib` (raw deflate / inflate).
+ * (Copyright (c) 2026 Cascatelle, MIT License). Zero third-party dependencies — relies
+ * solely on Node's built-in `zlib` (raw deflate / inflate).
  *
  * Wire layout (little-endian):
  *   +0     Header (64 B): magic "SGPK", major=1, minor=1, headerSize=64, flags,
@@ -30,6 +30,11 @@ import {
 const MAGIC = Buffer.from("SGPK", "ascii");
 const VERSION_MAJOR = 1;
 const VERSION_MINOR = 1;
+
+/** Wire format version encoded in the SGPK header (major.minor). */
+export const SGPK_FORMAT_VERSION = `${VERSION_MAJOR}.${VERSION_MINOR}`;
+/** Upstream StructGenPack specification release aligned with this codec. */
+export const SGPK_SPEC_RELEASE = "1.2.0";
 const HEADER_SIZE = 64;
 const SECTION_ENTRY_SIZE = 40;
 const CHUNK_SIZE = 16;

@@ -1,6 +1,7 @@
 import Activity from "./Activity";
 import Config from "./common/Config";
 import Paths from "./common/Paths";
+import { SGPK_FORMAT_VERSION, SGPK_SPEC_RELEASE } from "./io/SgpkCodec";
 import BuildStamp from "./common/BuildStamp";
 import Players from "./user/Players";
 import AreaDisplayerService from "./structure/AreaDisplayerService";
@@ -515,6 +516,8 @@ function init(): boolean {
         // since 3.1 the layout is assets/ (read-only) + config/ + data/.
         logger.info("config: " + Paths.toPosix(Config.GLOBAL_FILE));
         logger.info("data  : " + Paths.toPosix(Paths.DATA));
+        const defaultFmt = String(Config.get(Config.GLOBAL, "defaultSaveFormat", "sgpk") ?? "sgpk").toLowerCase();
+        logger.info("format: SGPK " + SGPK_FORMAT_VERSION + " (spec v" + SGPK_SPEC_RELEASE + ", MIT) — 默认保存: " + defaultFmt + "，兼容 .mcstructure");
         if (Paths.LAYOUT_NOTICE != null) logger.warn("" + Paths.LAYOUT_NOTICE);
 
         // Tool items are addon items, so they only exist after the packs are enabled and the
