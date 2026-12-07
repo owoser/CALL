@@ -73,7 +73,7 @@ Check the console: you should see
 
 ```
 [CALL][command] /call registered (alias: /ca)
-[CALL] 4.2.0 ready (root: .../plugins/CALL)
+[CALL] 4.2.1 ready (root: .../plugins/CALL)
 [CALL] Module loaded: call.superx101.basicShape.js
 ```
 

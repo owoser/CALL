@@ -1406,6 +1406,8 @@ export interface SgpkStreamReader {
     structures: SgpkStructureRecord[];
     /** Inflate and CRC-verify a single Pack section on demand. */
     readPack(packId: number): Buffer;
+    /** Decode a single chunk at byte offset inside an inflated Pack buffer. */
+    decodeChunk(packBuf: Buffer, offset: number): DecodedChunkFast;
     /**
      * Stream one structure Pack-by-Pack and Chunk-by-Chunk (16x16x16), never holding more than
      * one inflated Pack in memory at a time. Also reports omitted all-air chunks via onEmptyChunk.
@@ -1687,6 +1689,7 @@ export function openSgpkStreaming(buf: Buffer): SgpkStreamReader {
         packCount: packMeta.length,
         structures,
         readPack,
+        decodeChunk: decodeChunkFastAt,
         streamStructure,
     };
 }

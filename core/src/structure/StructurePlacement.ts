@@ -94,7 +94,7 @@ export function coveredArea(pos: Pos3, size: Vec3Tuple): Area3 {
 }
 
 import { StructureLayout, NbtTag, NbtTypedValue, decodeCompoundTag, parseStructureLayout, snbtOf, toLseTag, transformLayout, TransformOptions } from "../io/NbtCodec";
-import { isSgpk, openSgpkStreaming, parseSgpkLayout, sgpkItemToLayoutEntry } from "../io/SgpkCodec";
+import { DecodedChunkFast, isSgpk, mergeSliceLayouts, openSgpkStreaming, parseSgpkLayout, sgpkItemToLayoutEntry } from "../io/SgpkCodec";
 import { remapStates } from "./StateRemap";
 import { fillCommand, runNow } from "../game/Cmd";
 import { classifyCmdError } from "../game/Chunks";
@@ -102,13 +102,18 @@ import ExtraBlock, { statesSnbtOf } from "../holo/ExtraBlock";
 import { describeError, logFailure } from "../util/Safe";
 import { clearContainerForWrite } from "./ContainerClear";
 import {
+    MAX_FILL_VOLUME,
     TargetHint,
+    buildTargetHint,
     decideTickBudgetMs,
+    formatFillStates,
     isAirBlockName,
     isBlockEntityCarrier,
+    isFillUnsafeBlock,
     mayHoldContainer,
     mergeGreedyBoxes,
     normaliseDeg,
+    planMacroTiles,
     transformBoxXZ,
     transformXZ,
 } from "./FastFillPlan";
@@ -379,6 +384,12 @@ interface PaletteMeta {
     isVoid: boolean;
     hasStates: boolean;
     isCarrier: boolean;
+    /** Pre-formatted BDS `/fill` state string (`""` if stateless, `"[...]"` if stateful, `null` if unsupported). */
+    fillStates: string | null;
+    /** True for gravity / liquid / door / attached blocks that must stay per-cell. */
+    fillUnsafe: boolean;
+    /** Circuit breaker: flipped to true if BDS rejects `/fill` for this palette entry once. */
+    fillFailed: boolean;
     entry: StructureLayout["palette"][number] | null;
     nbt: NbtCompound | null | undefined;
 }
@@ -388,18 +399,30 @@ function buildPaletteMeta(palette: StructureLayout["palette"]): PaletteMeta[] {
     for (let i = 0; i < palette.length; i++) {
         const entry = palette[i] ?? null;
         const name = String(entry?.name ?? "");
+        const isAir = isAirBlockName(name);
         const hasStates = entry?.states != null && Object.keys(entry.states).length > 0;
+        const fillStates = isAir ? "" : formatFillStates(entry?.states);
         out[i] = {
             name,
-            isAir: isAirBlockName(name),
+            isAir,
             isVoid: name === "minecraft:structure_void",
             hasStates,
             isCarrier: name !== "" && isBlockEntityCarrier(name),
+            fillStates,
+            fillUnsafe: !isAir && isFillUnsafeBlock(name),
+            fillFailed: false,
             entry,
             nbt: undefined,
         };
     }
     return out;
+}
+
+function canFillMeta(meta: PaletteMeta | undefined, writeAir: boolean): boolean {
+    if (meta == null || meta.isVoid || meta.isCarrier || meta.fillFailed || meta.fillUnsafe) return false;
+    if (meta.fillStates === null) return false;
+    if (meta.isAir) return writeAir;
+    return meta.name !== "";
 }
 
 function getMetaNbt(meta: PaletteMeta): NbtCompound | null {
@@ -434,7 +457,11 @@ function clearHintContainersInBox(
     }
 }
 
-/** Execute one C++ /fill box for a stateless block or air. Returns true when handled. */
+const FILL_DIM_NAMES = ["overworld", "nether", "the_end"] as const;
+
+type FillBoxOutcome = "ok" | "rejected" | "not-loaded" | "skipped";
+
+/** Execute one C++ /fill box (stateless, stateful, or air), dimension-aware. */
 function tryFillBox(
     x0: number,
     y0: number,
@@ -444,21 +471,117 @@ function tryFillBox(
     z1: number,
     dimid: 0 | 1 | 2,
     blockName: string,
+    states: string,
     targetHint: TargetHint | undefined
-): boolean {
-    if (typeof mc === "undefined" || typeof mc.runcmdEx !== "function") return false;
-    if (silentContainerClear() && targetHint == null) return false;
+): FillBoxOutcome {
+    if (typeof mc === "undefined" || typeof mc.runcmdEx !== "function") return "skipped";
+    if (silentContainerClear() && targetHint == null) return "skipped";
     clearHintContainersInBox(x0, y0, z0, x1, y1, z1, dimid, targetHint);
-    const cmd = fillCommand(
+    const baseCmd = fillCommand(
         new Pos3(x0, y0, z0, dimid),
         new Pos3(x1, y1, z1, dimid),
         blockName,
-        ""
+        states
     );
-    if (cmd == null) return false;
+    if (baseCmd == null) return "rejected";
+    const cmd = dimid === 0
+        ? baseCmd
+        : "/execute in " + (FILL_DIM_NAMES[dimid] ?? "overworld") + " run " + baseCmd.replace(/^\//, "");
     const res = runNow(cmd);
-    if (res.ok) return true;
-    return classifyCmdError(res.out, res.ok) === "noop";
+    if (res.ok) return "ok";
+    const cls = classifyCmdError(res.out, res.ok);
+    if (cls === "noop") return "ok";
+    if (cls === "not-loaded") return "not-loaded";
+    return "rejected";
+}
+
+/**
+ * Fill an arbitrarily large axis-aligned box by slicing along Y so every `/fill` respects
+ * BDS's 32,768-block cap. Returns true only when every slab succeeded.
+ */
+function tryFillVolume(
+    x0: number,
+    y0: number,
+    z0: number,
+    x1: number,
+    y1: number,
+    z1: number,
+    dimid: 0 | 1 | 2,
+    meta: PaletteMeta,
+    targetHint: TargetHint | undefined
+): boolean {
+    const w = x1 - x0 + 1;
+    const d = z1 - z0 + 1;
+    const area = w * d;
+    if (area <= 0 || area > MAX_FILL_VOLUME) return false;
+    const step = Math.max(1, Math.floor(MAX_FILL_VOLUME / area));
+    const states = meta.fillStates ?? "";
+    const name = meta.isAir ? "minecraft:air" : meta.name;
+    for (let y = y0; y <= y1; y += step) {
+        const yt = Math.min(y1, y + step - 1);
+        const r = tryFillBox(x0, y, z0, x1, yt, z1, dimid, name, states, targetHint);
+        if (r !== "ok") {
+            if (r === "rejected") meta.fillFailed = true;
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * Lightweight on-demand world probe (via C++ `mc.getStructure`) used when a caller does not
+ * supply a `TargetHint` (e.g. `/ca undo`, `saveUndo=false`, direct `/ca load`).
+ * Captures target containers, air sub-chunks, and stateless block names in a few milliseconds
+ * so 3D greedy `/fill` and zero-getBlock writes stay unlocked without risking container drops.
+ */
+function probeTargetHint(
+    wx0: number,
+    wy0: number,
+    wz0: number,
+    wx1: number,
+    wy1: number,
+    wz1: number,
+    dimid: 0 | 1 | 2
+): TargetHint | undefined {
+    if (typeof mc === "undefined" || typeof mc.getStructure !== "function" || typeof IntPos === "undefined") {
+        return undefined;
+    }
+    if (wy0 < -64 || wy1 > 319 || wx1 < wx0 || wy1 < wy0 || wz1 < wz0) return undefined;
+    const w = wx1 - wx0 + 1;
+    const h = wy1 - wy0 + 1;
+    const d = wz1 - wz0 + 1;
+    if (w * h * d > 524288) return undefined;
+    try {
+        if (w <= 64 && d <= 64) {
+            const nbt = mc.getStructure(new IntPos(wx0, wy0, wz0, dimid), new IntPos(wx1, wy1, wz1, dimid), false, true);
+            if (nbt == null) return undefined;
+            const layout = parseStructureLayout(Buffer.from(new Uint8Array(nbt.toBinaryNBT() as ArrayBuffer)));
+            return buildTargetHint(wx0, wy0, wz0, dimid, layout);
+        }
+        const slices: Array<{ offsetX: number; offsetZ: number; layout: StructureLayout }> = [];
+        for (let ox = 0; ox < w; ox += 64) {
+            const sx1 = Math.min(wx1, wx0 + ox + 63);
+            for (let oz = 0; oz < d; oz += 64) {
+                const sz1 = Math.min(wz1, wz0 + oz + 63);
+                const nbt = mc.getStructure(
+                    new IntPos(wx0 + ox, wy0, wz0 + oz, dimid),
+                    new IntPos(sx1, wy1, sz1, dimid),
+                    false,
+                    true
+                );
+                if (nbt == null) return undefined;
+                slices.push({
+                    offsetX: ox,
+                    offsetZ: oz,
+                    layout: parseStructureLayout(Buffer.from(new Uint8Array(nbt.toBinaryNBT() as ArrayBuffer))),
+                });
+            }
+        }
+        const merged = mergeSliceLayouts(slices, [w, h, d]);
+        return buildTargetHint(wx0, wy0, wz0, dimid, merged);
+    } catch {
+        return undefined;
+    }
 }
 
 /**
@@ -532,6 +655,19 @@ function writeSingleCell(
 
     const blockNbt = getMetaNbt(meta);
     if (blockNbt == null) return "skipped";
+
+    // Fast path for stateful non-carrier blocks when TargetHint is known:
+    // skip mc.getBlock() and write the compound directly in a single engine call.
+    if (!meta.isCarrier && entityTag == null && targetHint != null && typeof mc.setBlock === "function") {
+        clearKnownContainer();
+        try {
+            if ((mc.setBlock as any)(targetX, targetY, targetZ, dimid, blockNbt) === true) {
+                return "written";
+            }
+        } catch {
+            // fall through to getBlock + setNbt
+        }
+    }
 
     try {
         const block = mc.getBlock(targetX, targetY, targetZ, dimid);
@@ -617,8 +753,11 @@ export async function placeLayoutAsync(
     const dimid = pos.dimid;
     const writeAir = options.writeAir === true;
     const clearContainers = silentContainerClear();
-    const targetHint = options.targetHint;
+    let targetHint = options.targetHint;
     const budgetMs = tickBudget(options.tickBudgetMs);
+    if (targetHint == null && clearContainers && options.useFill !== false && total >= 256) {
+        targetHint = probeTargetHint(baseX, baseY, baseZ, baseX + sx - 1, baseY + sy - 1, baseZ + sz - 1, dimid);
+    }
     const allowFill = options.useFill !== false && (!clearContainers || targetHint != null);
     const hasExtraBridge = ExtraBlock.available();
     const liquidMap = new Map<number, number>();
@@ -660,13 +799,8 @@ export async function placeLayoutAsync(
                 const p = layout.indices[idx];
                 return p == null ? -1 : p;
             },
-            (p) => {
-                const m = paletteMeta[p];
-                if (m == null || m.isVoid || m.hasStates || m.isCarrier) return false;
-                if (m.isAir) return writeAir;
-                return m.name !== "";
-            },
-            4
+            (p) => canFillMeta(paletteMeta[p], writeAir),
+            3
         );
         covered = merge.covered;
         let fillDone = 0;
@@ -684,13 +818,16 @@ export async function placeLayoutAsync(
                 fillDone += box.volume;
                 continue;
             }
-            const ok = tryFillBox(wx0, wy0, wz0, wx1, wy1, wz1, dimid, m.name, targetHint);
-            if (ok) {
+            const outcome = m.fillFailed
+                ? "rejected"
+                : tryFillBox(wx0, wy0, wz0, wx1, wy1, wz1, dimid, m.isAir ? "minecraft:air" : m.name, m.fillStates ?? "", targetHint);
+            if (outcome === "ok") {
                 written += box.volume;
                 fillDone += box.volume;
                 opsInSlice += 32;
                 await maybeYield(Math.min(total, fillDone));
             } else {
+                if (outcome === "rejected") m.fillFailed = true;
                 const sySz = sy * sz;
                 for (let cx = box.x0; cx <= box.x1; cx++) {
                     const cxOff = cx * sySz;
@@ -813,7 +950,25 @@ export async function placeSgpkStreamAsync(
     if (layoutPalette.length === 0) layoutPalette.push({ name: "minecraft:air", states: {}, version: 0 });
     const paletteMeta = buildPaletteMeta(layoutPalette);
 
+    // Flat SGPK (very small or uniform single-buffer payload) delegates to placeLayoutAsync
+    // which already runs stateful 3D greedy /fill and on-demand TargetHint probing.
+    if (st.flat != null) {
+        let layout = parseSgpkLayout(bytes);
+        if (options.mirror != null || options.rotation != null) {
+            layout = transformLayout(layout, { mirror: options.mirror, rotation: options.rotation });
+        }
+        if (options.ensureAreaLoaded != null) {
+            const [ow, oh, od] = layout.size;
+            const bx = Math.floor(pos.x), by = Math.floor(pos.y), bz = Math.floor(pos.z);
+            if (!(await options.ensureAreaLoaded(bx, by, bz, bx + ow - 1, by + oh - 1, bz + od - 1))) {
+                return 0;
+            }
+        }
+        return placeLayoutAsync(layout, pos, batch, { ...options, mirror: undefined, rotation: undefined });
+    }
+
     const beByCoord = new Map<string, NbtTag>();
+    const beCoords: Array<[number, number, number]> = [];
     const sySz = sy * sz;
     for (const be of st.blockEntities) {
         const lx = Math.floor(be.cell / sySz);
@@ -823,6 +978,7 @@ export async function placeSgpkStreamAsync(
         const [rx, rz] = transformXZ(lx, lz, sx, sz, mirrorX, mirrorZ, rotation);
         try {
             beByCoord.set(rx + "," + ly + "," + rz, decodeCompoundTag(be.nbt));
+            beCoords.push([rx, ly, rz]);
         } catch {
             // skip corrupt external block entity payload
         }
@@ -830,6 +986,7 @@ export async function placeSgpkStreamAsync(
 
     const hasExtraBridge = ExtraBlock.available();
     const liqByCoord = new Map<string, number>();
+    const liqCoords: Array<[number, number, number]> = [];
     const liquidSnbtCache = new Map<number, { name: string; snbt: string }>();
     if (st.liquids.length > 0) {
         if (hasExtraBridge) {
@@ -840,11 +997,26 @@ export async function placeSgpkStreamAsync(
                 const lz = rest - ly * sz;
                 const [rx, rz] = transformXZ(lx, lz, sx, sz, mirrorX, mirrorZ, rotation);
                 liqByCoord.set(rx + "," + ly + "," + rz, liq.paletteId);
+                liqCoords.push([rx, ly, rz]);
             }
         } else {
             ExtraBlock.noteSkipped(st.liquids.length);
         }
     }
+
+    const hasSpecialInBox = (rx0: number, ry0: number, rz0: number, rx1: number, ry1: number, rz1: number): boolean => {
+        for (let i = 0; i < beCoords.length; i++) {
+            const [x, y, z] = beCoords[i];
+            if (x >= rx0 && x <= rx1 && y >= ry0 && y <= ry1 && z >= rz0 && z <= rz1) return true;
+        }
+        if (hasExtraBridge) {
+            for (let i = 0; i < liqCoords.length; i++) {
+                const [x, y, z] = liqCoords[i];
+                if (x >= rx0 && x <= rx1 && y >= ry0 && y <= ry1 && z >= rz0 && z <= rz1) return true;
+            }
+        }
+        return false;
+    };
 
     const baseX = Math.floor(pos.x);
     const baseY = Math.floor(pos.y);
@@ -852,9 +1024,9 @@ export async function placeSgpkStreamAsync(
     const dimid = pos.dimid;
     const writeAir = options.writeAir === true;
     const clearContainers = silentContainerClear();
-    const targetHint = options.targetHint;
+    const outerHint = options.targetHint;
     const budgetMs = tickBudget(options.tickBudgetMs);
-    const allowFill = options.useFill !== false && (!clearContainers || targetHint != null);
+    const allowFillOpt = options.useFill !== false;
     const pendingEntities: Array<[number, number, number, any]> = [];
 
     let written = 0;
@@ -898,204 +1070,265 @@ export async function placeSgpkStreamAsync(
         return options.ensureAreaLoaded(wx0, wy0, wz0, wx1, wy1, wz1);
     };
 
-    const writeAirRegion = async (rx0: number, y0: number, rz0: number, rx1: number, y1: number, rz1: number) => {
-        const wx0 = baseX + rx0, wy0 = baseY + y0, wz0 = baseZ + rz0;
-        const wx1 = baseX + rx1, wy1 = baseY + y1, wz1 = baseZ + rz1;
-        const vol = (wx1 - wx0 + 1) * (wy1 - wy0 + 1) * (wz1 - wz0 + 1);
-        if (targetHint != null && targetHint.isBoxAllAir(wx0, wy0, wz0, wx1, wy1, wz1)) {
-            processed += vol;
-            return;
+    // Bounded LRU cache for inflated SGPK packs (keeps memory low while avoiding repeated inflate
+    // across adjacent 64x64x64 macro tiles).
+    const MAX_PACK_CACHE = 4;
+    const packCache = new Map<number, Buffer>();
+    const getPack = (packId: number): Buffer => {
+        const hit = packCache.get(packId);
+        if (hit != null) {
+            packCache.delete(packId);
+            packCache.set(packId, hit);
+            return hit;
         }
-        if (!(await ensureReady(wx0, wy0, wz0, wx1, wy1, wz1))) {
-            processed += vol;
-            return;
+        const buf = reader.readPack(packId);
+        if (packCache.size >= MAX_PACK_CACHE) {
+            const oldest = packCache.keys().next().value;
+            if (oldest !== undefined) packCache.delete(oldest);
         }
-        if (allowFill && tryFillBox(wx0, wy0, wz0, wx1, wy1, wz1, dimid, "minecraft:air", targetHint)) {
-            written += vol;
-            processed += vol;
-            opsInSlice += 32;
-            await maybeYield();
-            return;
-        }
-        const airMeta = paletteMeta[0];
-        for (let x = wx0; x <= wx1; x++) {
-            for (let y = wy0; y <= wy1; y++) {
-                for (let z = wz0; z <= wz1; z++) {
-                    if (writeSingleCell(x, y, z, dimid, airMeta, undefined, targetHint, pendingEntities, clearContainers) === "written") {
-                        written++;
-                        opsInSlice++;
-                        if (hasExtraBridge) ExtraBlock.clear(x, y, z, dimid);
-                        if ((opsInSlice & 31) === 0) await maybeYield();
-                    }
-                }
-            }
-        }
-        processed += vol;
+        packCache.set(packId, buf);
+        return buf;
     };
 
-    await reader.streamStructure(0, {
-        async onEmptyChunk(empty) {
-            if (!writeAir) {
-                processed += empty.dx * empty.dy * empty.dz;
-                return;
+    // Group chunks into destination-space 64x64x64 macro tiles sorted by (tx, tz, ty):
+    //  1) Each 64x64 horizontal slice is leased ONCE (eliminates tickingarea thrashing).
+    //  2) Adjacent 16^3 chunks merge across chunk borders into large 3D /fill boxes (up to 32,768 cells).
+    //  3) Empty all-air tiles skip with zero memory or lease allocation.
+    const tiles = planMacroTiles(st.min, st.size, st.chunks, mirrorX, mirrorZ, rotation, writeAir, 64);
+
+    for (let t = 0; t < tiles.length; t++) {
+        const tile = tiles[t];
+        const tw = tile.rx1 - tile.rx0 + 1;
+        const th = tile.ry1 - tile.ry0 + 1;
+        const td = tile.rz1 - tile.rz0 + 1;
+        const tileVol = tw * th * td;
+        const wx0 = baseX + tile.rx0, wy0 = baseY + tile.ry0, wz0 = baseZ + tile.rz0;
+        const wx1 = baseX + tile.rx1, wy1 = baseY + tile.ry1, wz1 = baseZ + tile.rz1;
+
+        // Decode chunks belonging to this macro tile and detect uniform / all-air fast paths.
+        const decodedList: Array<{ ref: typeof tile.chunks[number]; dec: DecodedChunkFast | null }> = new Array(tile.chunks.length);
+        let sumChunkVol = 0;
+        let uniformId: number | null = null;
+        let allSameUniform = true;
+        let allSkippable = true;
+
+        for (let i = 0; i < tile.chunks.length; i++) {
+            const ref = tile.chunks[i];
+            const cVol = ref.dx * ref.dy * ref.dz;
+            sumChunkVol += cVol;
+            if (ref.packId < 0) {
+                decodedList[i] = { ref, dec: null };
+                if (uniformId === null) uniformId = 0;
+                else if (uniformId !== 0) allSameUniform = false;
+                if (writeAir) allSkippable = false;
+            } else {
+                const dec = reader.decodeChunk(getPack(ref.packId), ref.offset);
+                decodedList[i] = { ref, dec };
+                if (dec.uniform) {
+                    const pid = dec.uniformId;
+                    if (uniformId === null) uniformId = pid;
+                    else if (uniformId !== pid) allSameUniform = false;
+                    const m = paletteMeta[pid];
+                    if (m != null && !m.isVoid && (!m.isAir || writeAir)) allSkippable = false;
+                } else {
+                    allSameUniform = false;
+                    allSkippable = false;
+                }
             }
-            const { rx0, rz0, rx1, rz1 } = transformBoxXZ(
-                empty.x0, empty.z0, empty.x0 + empty.dx - 1, empty.z0 + empty.dz - 1,
-                sx, sz, mirrorX, mirrorZ, rotation
-            );
-            await writeAirRegion(rx0, empty.y0, rz0, rx1, empty.y0 + empty.dy - 1, rz1);
-        },
+        }
 
-        async onChunk(chunk) {
-            const { x0, y0, z0, dx, dy, dz } = chunk;
-            const vol = dx * dy * dz;
-            const { rx0, rz0, rx1, rz1 } = transformBoxXZ(
-                x0, z0, x0 + dx - 1, z0 + dz - 1,
-                sx, sz, mirrorX, mirrorZ, rotation
-            );
-            const y1 = y0 + dy - 1;
-            const wx0 = baseX + rx0, wy0 = baseY + y0, wz0 = baseZ + rz0;
-            const wx1 = baseX + rx1, wy1 = baseY + y1, wz1 = baseZ + rz1;
+        if (allSkippable) {
+            processed += sumChunkVol;
+            continue;
+        }
 
-            if (chunk.uniform) {
-                const meta = paletteMeta[chunk.uniformId];
-                if (meta == null || meta.isVoid) {
-                    processed += vol;
-                    return;
-                }
-                if (meta.isAir) {
-                    if (writeAir) await writeAirRegion(rx0, y0, rz0, rx1, y1, rz1);
-                    else processed += vol;
-                    return;
-                }
-                if (!(await ensureReady(wx0, wy0, wz0, wx1, wy1, wz1))) {
-                    processed += vol;
-                    return;
-                }
-                const chunkHasSpecial = beByCoord.size > 0 || liqByCoord.size > 0;
-                if (allowFill && !meta.hasStates && !meta.isCarrier && !chunkHasSpecial) {
-                    if (tryFillBox(wx0, wy0, wz0, wx1, wy1, wz1, dimid, meta.name, targetHint)) {
-                        written += vol;
-                        processed += vol;
-                        opsInSlice += 32;
-                        await maybeYield();
-                        return;
+        const tileSpecial = hasSpecialInBox(tile.rx0, tile.ry0, tile.rz0, tile.rx1, tile.ry1, tile.rz1);
+
+        // Fast path: entire macro tile is tightly covered by one uniform block (incl. air) with no BE/liquids.
+        if (allSameUniform && uniformId !== null && sumChunkVol === tileVol && !tileSpecial) {
+            const meta = paletteMeta[uniformId];
+            if (meta == null || meta.isVoid || (meta.isAir && !writeAir)) {
+                processed += sumChunkVol;
+                continue;
+            }
+            if (meta.isAir && outerHint != null && outerHint.isBoxAllAir(wx0, wy0, wz0, wx1, wy1, wz1)) {
+                processed += sumChunkVol;
+                continue;
+            }
+            if (!(await ensureReady(wx0, wy0, wz0, wx1, wy1, wz1))) {
+                processed += sumChunkVol;
+                continue;
+            }
+            const tileHint = outerHint
+                ?? (clearContainers && allowFillOpt && tileVol >= 256
+                    ? probeTargetHint(wx0, wy0, wz0, wx1, wy1, wz1, dimid)
+                    : undefined);
+            if (meta.isAir && tileHint != null && tileHint.isBoxAllAir(wx0, wy0, wz0, wx1, wy1, wz1)) {
+                processed += sumChunkVol;
+                continue;
+            }
+            const tileAllowFill = allowFillOpt && (!clearContainers || tileHint != null);
+            if (tileAllowFill && canFillMeta(meta, writeAir) && tryFillVolume(wx0, wy0, wz0, wx1, wy1, wz1, dimid, meta, tileHint)) {
+                written += sumChunkVol;
+                processed += sumChunkVol;
+                opsInSlice += 32;
+                await maybeYield();
+                continue;
+            }
+            for (let rx = tile.rx0; rx <= tile.rx1; rx++) {
+                for (let ly = tile.ry0; ly <= tile.ry1; ly++) {
+                    for (let rz = tile.rz0; rz <= tile.rz1; rz++) {
+                        const did = writeSingleCell(
+                            baseX + rx, baseY + ly, baseZ + rz, dimid, meta, undefined, tileHint, pendingEntities, clearContainers
+                        ) === "written";
+                        if (did) { written++; opsInSlice++; }
+                        if (hasExtraBridge && writeAir && did) ExtraBlock.clear(baseX + rx, baseY + ly, baseZ + rz, dimid);
+                        if ((opsInSlice & 31) === 0 && opsInSlice > 0) await maybeYield();
                     }
                 }
-                for (let rx = rx0; rx <= rx1; rx++) {
-                    for (let ly = y0; ly <= y1; ly++) {
-                        for (let rz = rz0; rz <= rz1; rz++) {
-                            const ck = chunkHasSpecial ? rx + "," + ly + "," + rz : "";
-                            const et = beByCoord.size > 0 ? beByCoord.get(ck) : undefined;
-                            const did = writeSingleCell(
-                                baseX + rx, baseY + ly, baseZ + rz, dimid, meta, et, targetHint, pendingEntities, clearContainers
-                            ) === "written";
-                            if (did) { written++; opsInSlice++; }
-                            if (hasExtraBridge && liqByCoord.size > 0) applyLiquidAt(baseX + rx, baseY + ly, baseZ + rz, ck, did);
-                            if ((opsInSlice & 31) === 0 && opsInSlice > 0) await maybeYield();
+            }
+            processed += sumChunkVol;
+            continue;
+        }
+
+        // General mixed macro tile: assemble chunks into one bounded local grid (<= ~1 MB),
+        // merge across 16^3 chunk borders via 3D greedy /fill (both stateless & stateful),
+        // then write remaining cells with tiered fast paths.
+        if (!(await ensureReady(wx0, wy0, wz0, wx1, wy1, wz1))) {
+            processed += sumChunkVol;
+            continue;
+        }
+
+        const tileHint = outerHint
+            ?? (clearContainers && allowFillOpt && tileVol >= 256
+                ? probeTargetHint(wx0, wy0, wz0, wx1, wy1, wz1, dimid)
+                : undefined);
+        const tileAllowFill = allowFillOpt && (!clearContainers || tileHint != null);
+
+        const thTd = th * td;
+        // -1 sentinel marks cells outside the chunks owned by this tile (prevents any overlap on non-16-aligned rotations).
+        const localGrid = new Int32Array(tileVol).fill(-1);
+
+        for (let i = 0; i < decodedList.length; i++) {
+            const { ref, dec } = decodedList[i];
+            if (dec == null || dec.uniform) {
+                const pid = (dec != null && dec.uniform) ? dec.uniformId : 0;
+                const m = paletteMeta[pid];
+                if (m == null || m.isVoid || (m.isAir && !writeAir)) continue;
+                const xStart = ref.rx0 - tile.rx0;
+                const xEnd = ref.rx1 - tile.rx0;
+                const yStart = ref.ry0 - tile.ry0;
+                const yEnd = ref.ry1 - tile.ry0;
+                const zStart = ref.rz0 - tile.rz0;
+                const zEnd = ref.rz1 - tile.rz0;
+                for (let lx = xStart; lx <= xEnd; lx++) {
+                    const xOff = lx * thTd;
+                    for (let ly = yStart; ly <= yEnd; ly++) {
+                        const xyOff = xOff + ly * td;
+                        for (let lz = zStart; lz <= zEnd; lz++) {
+                            localGrid[xyOff + lz] = pid;
                         }
                     }
                 }
-                processed += vol;
-                return;
-            }
-
-            if (!(await ensureReady(wx0, wy0, wz0, wx1, wy1, wz1))) {
-                processed += vol;
-                return;
-            }
-            const rw = rx1 - rx0 + 1;
-            const rh = dy;
-            const rd = rz1 - rz0 + 1;
-            const rhRd = rh * rd;
-            const localGrid = new Int32Array(rw * rh * rd);
-            const ids = chunk.ids!;
-            let cIdx = 0;
-            for (let ly = 0; ly < dy; ly++) {
-                for (let lz = 0; lz < dz; lz++) {
-                    const szZ = z0 + lz;
-                    for (let lx = 0; lx < dx; lx++) {
-                        const pid = ids[cIdx++];
-                        const [rx, rz] = transformXZ(x0 + lx, szZ, sx, sz, mirrorX, mirrorZ, rotation);
-                        localGrid[(rx - rx0) * rhRd + ly * rd + (rz - rz0)] = pid;
+            } else if ("ids" in dec) {
+                const ids = dec.ids;
+                const { x0, y0, z0, dx, dy, dz } = ref;
+                let cIdx = 0;
+                for (let ly = 0; ly < dy; ly++) {
+                    const gy = y0 + ly - tile.ry0;
+                    for (let lz = 0; lz < dz; lz++) {
+                        const szZ = z0 + lz;
+                        for (let lx = 0; lx < dx; lx++) {
+                            const pid = ids[cIdx++];
+                            const [rx, rz] = transformXZ(x0 + lx, szZ, sx, sz, mirrorX, mirrorZ, rotation);
+                            localGrid[(rx - tile.rx0) * thTd + gy * td + (rz - tile.rz0)] = pid;
+                        }
                     }
                 }
             }
+        }
 
-            let covered: Uint8Array | null = null;
-            if (allowFill && vol >= 8) {
-                const merge = mergeGreedyBoxes(
-                    rw, rh, rd,
-                    (idx) => {
-                        const lx = Math.floor(idx / rhRd);
-                        const rest = idx - lx * rhRd;
-                        const ly = Math.floor(rest / rd);
-                        const lz = rest - ly * rd;
-                        if (beByCoord.size > 0 && beByCoord.has((rx0 + lx) + "," + (y0 + ly) + "," + (rz0 + lz))) return -1;
-                        if (hasExtraBridge && liqByCoord.size > 0 && liqByCoord.has((rx0 + lx) + "," + (y0 + ly) + "," + (rz0 + lz))) return -1;
-                        return localGrid[idx];
-                    },
-                    (p) => {
-                        const m = paletteMeta[p];
-                        if (m == null || m.isVoid || m.hasStates || m.isCarrier) return false;
-                        if (m.isAir) return writeAir;
-                        return m.name !== "";
-                    },
-                    4
-                );
-                covered = merge.covered;
-                for (let b = 0; b < merge.boxes.length; b++) {
-                    const box = merge.boxes[b];
-                    const m = paletteMeta[box.paletteIndex];
-                    const bx0 = wx0 + box.x0, by0 = wy0 + box.y0, bz0 = wz0 + box.z0;
-                    const bx1 = wx0 + box.x1, by1 = wy0 + box.y1, bz1 = wz0 + box.z1;
-                    if (m.isAir && targetHint != null && targetHint.isBoxAllAir(bx0, by0, bz0, bx1, by1, bz1)) {
-                        continue;
+        let covered: Uint8Array | null = null;
+        if (tileAllowFill && tileVol >= 8) {
+            const merge = mergeGreedyBoxes(
+                tw, th, td,
+                (idx) => {
+                    const p = localGrid[idx];
+                    if (p < 0) return -1;
+                    if (tileSpecial) {
+                        const lx = Math.floor(idx / thTd);
+                        const rest = idx - lx * thTd;
+                        const ly = Math.floor(rest / td);
+                        const lz = rest - ly * td;
+                        const ck = (tile.rx0 + lx) + "," + (tile.ry0 + ly) + "," + (tile.rz0 + lz);
+                        if (beByCoord.size > 0 && beByCoord.has(ck)) return -1;
+                        if (hasExtraBridge && liqByCoord.size > 0 && liqByCoord.has(ck)) return -1;
                     }
-                    if (tryFillBox(bx0, by0, bz0, bx1, by1, bz1, dimid, m.name, targetHint)) {
-                        written += box.volume;
-                        opsInSlice += 24;
-                        await maybeYield();
-                    } else {
-                        for (let cx = box.x0; cx <= box.x1; cx++) {
-                            const cxOff = cx * rhRd;
-                            for (let cy = box.y0; cy <= box.y1; cy++) {
-                                const cyOff = cxOff + cy * rd;
-                                for (let cz = box.z0; cz <= box.z1; cz++) {
-                                    covered[cyOff + cz] = 0;
-                                }
+                    return p;
+                },
+                (p) => canFillMeta(paletteMeta[p], writeAir),
+                3
+            );
+            covered = merge.covered;
+            for (let b = 0; b < merge.boxes.length; b++) {
+                const box = merge.boxes[b];
+                const m = paletteMeta[box.paletteIndex];
+                const bx0 = wx0 + box.x0, by0 = wy0 + box.y0, bz0 = wz0 + box.z0;
+                const bx1 = wx0 + box.x1, by1 = wy0 + box.y1, bz1 = wz0 + box.z1;
+                if (m.isAir && tileHint != null && tileHint.isBoxAllAir(bx0, by0, bz0, bx1, by1, bz1)) {
+                    continue;
+                }
+                const outcome = m.fillFailed
+                    ? "rejected"
+                    : tryFillBox(bx0, by0, bz0, bx1, by1, bz1, dimid, m.isAir ? "minecraft:air" : m.name, m.fillStates ?? "", tileHint);
+                if (outcome === "ok") {
+                    written += box.volume;
+                    opsInSlice += 24;
+                    await maybeYield();
+                } else {
+                    if (outcome === "rejected") m.fillFailed = true;
+                    for (let cx = box.x0; cx <= box.x1; cx++) {
+                        const cxOff = cx * thTd;
+                        for (let cy = box.y0; cy <= box.y1; cy++) {
+                            const cyOff = cxOff + cy * td;
+                            for (let cz = box.z0; cz <= box.z1; cz++) {
+                                covered[cyOff + cz] = 0;
                             }
                         }
                     }
                 }
             }
+        }
 
-            const totalLocal = rw * rh * rd;
-            for (let idx = 0; idx < totalLocal; idx++) {
-                if (covered != null && covered[idx] === 1) continue;
-                const pid = localGrid[idx];
-                const meta = paletteMeta[pid];
-                if (meta == null || meta.isVoid) continue;
-                if (meta.isAir && !writeAir) continue;
-                const lx = Math.floor(idx / rhRd);
-                const rest = idx - lx * rhRd;
-                const ly = Math.floor(rest / rd);
-                const lz = rest - ly * rd;
-                const rx = rx0 + lx;
-                const gy = y0 + ly;
-                const rz = rz0 + lz;
-                const ck = (beByCoord.size > 0 || liqByCoord.size > 0) ? rx + "," + gy + "," + rz : "";
-                const et = beByCoord.size > 0 ? beByCoord.get(ck) : undefined;
-                const did = writeSingleCell(
-                    baseX + rx, baseY + gy, baseZ + rz, dimid, meta, et, targetHint, pendingEntities, clearContainers
-                ) === "written";
-                if (did) { written++; opsInSlice++; }
-                if (hasExtraBridge && liqByCoord.size > 0) applyLiquidAt(baseX + rx, baseY + gy, baseZ + rz, ck, did);
-                if ((opsInSlice & 31) === 0 && opsInSlice > 0) await maybeYield();
+        for (let idx = 0; idx < tileVol; idx++) {
+            if (covered != null && covered[idx] === 1) continue;
+            const pid = localGrid[idx];
+            if (pid < 0) continue;
+            const meta = paletteMeta[pid];
+            if (meta == null || meta.isVoid) continue;
+            if (meta.isAir && !writeAir) continue;
+            const lx = Math.floor(idx / thTd);
+            const rest = idx - lx * thTd;
+            const ly = Math.floor(rest / td);
+            const lz = rest - ly * td;
+            const rx = tile.rx0 + lx;
+            const gy = tile.ry0 + ly;
+            const rz = tile.rz0 + lz;
+            const ck = tileSpecial ? rx + "," + gy + "," + rz : "";
+            const et = (tileSpecial && beByCoord.size > 0) ? beByCoord.get(ck) : undefined;
+            const did = writeSingleCell(
+                baseX + rx, baseY + gy, baseZ + rz, dimid, meta, et, tileHint, pendingEntities, clearContainers
+            ) === "written";
+            if (did) { written++; opsInSlice++; }
+            if (hasExtraBridge && tileSpecial && liqByCoord.size > 0) {
+                applyLiquidAt(baseX + rx, baseY + gy, baseZ + rz, ck, did);
+            } else if (hasExtraBridge && writeAir && did) {
+                ExtraBlock.clear(baseX + rx, baseY + gy, baseZ + rz, dimid);
             }
-            processed += vol;
-        },
-    });
+            if ((opsInSlice & 31) === 0 && opsInSlice > 0) await maybeYield();
+        }
+        processed += sumChunkVol;
+    }
 
     for (let pass = 0; pass < 3 && pendingEntities.length > 0; pass++) {
         const failed = flushBlockEntities(pendingEntities, dimid);

@@ -418,3 +418,240 @@ export function buildTargetHint(
         },
     };
 }
+
+/**
+ * Blocks that must NOT be batched through C++ `/fill` even when consecutive:
+ *  - multi-block / attached / gravity / liquid / redstone-reactive blocks that can break,
+ *    pop off as items, or interact unexpectedly when placed in bulk.
+ * Ordinary structural blocks (stone, planks, logs, stairs, slabs, walls, fences, glass,
+ * concrete, terracotta, wool, leaves, trapdoors, pillars, bricks, copper, etc.) are all allowed.
+ */
+const FILL_UNSAFE_PATTERNS = [
+    "_door", "bed", "water", "lava", "fire", "portal", "tnt",
+    "sand", "gravel", "concrete_powder", "anvil", "scaffolding", "pointed_dripstone",
+    "piston", "cactus", "sugar_cane", "bamboo", "vine", "torch", "lantern",
+    "button", "lever", "pressure_plate", "rail", "redstone_wire", "repeater",
+    "comparator", "carpet", "snow_layer", "flower", "tallgrass", "double_plant",
+    "sapling", "wheat", "carrots", "potatoes", "beetroot", "nether_wart", "cocoa",
+    "kelp", "seagrass", "coral", "lily_pad", "tripwire", "ladder", "hanging_",
+    "sign", "banner", "skull", "head", "candle", "amethyst_cluster", "bud",
+    "big_dripleaf", "small_dripleaf", "spore_blossom", "glow_lichen", "sculk_vein",
+    "chorus_", "sweet_berry_bush", "cave_vines", "twisting_vines", "weeping_vines",
+    "bell", "cake", "turtle_egg", "sniffer_egg", "frog_spawn",
+];
+
+/** True when a block should stay on per-cell placement instead of `/fill` batching. */
+export function isFillUnsafeBlock(name: string): boolean {
+    const lower = String(name ?? "").toLowerCase();
+    if (lower === "") return true;
+    // Keep sandstone / red_sandstone eligible despite containing "sand"
+    if (lower.includes("sandstone")) return false;
+    // Keep trapdoors eligible despite containing "door"
+    const normalized = lower.replace(/trapdoor/g, "");
+    for (let i = 0; i < FILL_UNSAFE_PATTERNS.length; i++) {
+        if (normalized.indexOf(FILL_UNSAFE_PATTERNS[i]) >= 0) return true;
+    }
+    return false;
+}
+
+/**
+ * Format a structure palette entry's typed NBT states into BDS 1.26 `/fill` command syntax:
+ *   `["key"=val,"key2"="str",...]`
+ *
+ * Returns:
+ *   - `""` when the block has no states (stateless)
+ *   - `"[...]"` when every state can be represented losslessly for `/fill`
+ *   - `null` when any state type/key is unsupported (caller must fall back to per-cell NBT)
+ */
+export function formatFillStates(states: Record<string, any> | undefined | null): string | null {
+    if (states == null || typeof states !== "object") return "";
+    const keys = Object.keys(states);
+    if (keys.length === 0) return "";
+    const parts: string[] = [];
+    for (let i = 0; i < keys.length; i++) {
+        const rawKey = keys[i];
+        const key = rawKey.toLowerCase();
+        if (!/^[a-z0-9_]+(:[a-z0-9_]+)?$/.test(key)) return null;
+        const raw = states[rawKey];
+        if (raw == null) return null;
+        let tagType: number;
+        let val: any;
+        if (typeof raw === "object" && "type" in raw && "value" in raw) {
+            tagType = Number(raw.type);
+            val = raw.value;
+        } else if (typeof raw === "boolean") {
+            tagType = 1;
+            val = raw ? 1 : 0;
+        } else if (typeof raw === "number") {
+            tagType = 3;
+            val = raw;
+        } else if (typeof raw === "string") {
+            tagType = 8;
+            val = raw;
+        } else {
+            return null;
+        }
+
+        if (tagType === 1) {
+            // Bedrock block-state Byte tags encode booleans (0 -> false, 1 -> true).
+            if (val === 0 || val === false) {
+                parts.push('"' + key + '"=false');
+            } else if (val === 1 || val === true) {
+                parts.push('"' + key + '"=true');
+            } else {
+                return null;
+            }
+        } else if (tagType === 2 || tagType === 3) {
+            const n = Number(val);
+            if (!Number.isInteger(n)) return null;
+            parts.push('"' + key + '"=' + n);
+        } else if (tagType === 8) {
+            const s = String(val);
+            if (!/^[A-Za-z0-9_.:-]+$/.test(s)) return null;
+            parts.push('"' + key + '"="' + s + '"');
+        } else {
+            return null;
+        }
+    }
+    return "[" + parts.join(",") + "]";
+}
+
+export interface MacroChunkRef {
+    /** Original structure-relative local origin and dims [0..size-1]. */
+    x0: number;
+    y0: number;
+    z0: number;
+    dx: number;
+    dy: number;
+    dz: number;
+    /** Transformed inclusive bounds in destination-relative coordinates. */
+    rx0: number;
+    rx1: number;
+    ry0: number;
+    ry1: number;
+    rz0: number;
+    rz1: number;
+    /** Present SGPK chunk source, or -1 for an omitted all-air chunk. */
+    packId: number;
+    offset: number;
+}
+
+export interface MacroTile {
+    /** Tile grid coordinates (64-block stride), sorted by (tx, tz, ty). */
+    tx: number;
+    ty: number;
+    tz: number;
+    /** Tight inclusive destination-relative bounds covering all chunks in this tile. */
+    rx0: number;
+    ry0: number;
+    rz0: number;
+    rx1: number;
+    ry1: number;
+    rz1: number;
+    chunks: MacroChunkRef[];
+}
+
+function floorDiv16(n: number): number {
+    return Math.floor(n / 16);
+}
+
+/**
+ * Group SGPK chunks (and optionally omitted all-air chunks when `writeAir` is true) into
+ * destination-space 64x64x64 macro tiles, sorted strictly by `(tx, tz, ty)`.
+ *
+ * Benefits:
+ *  1. Aligns with 64x64 rolling tickingarea leases so multi-million-block pastes visit each
+ *     64x64 horizontal slice ONCE instead of thrashing leases back and forth per chunk row.
+ *  2. Enables cross-16^3-chunk 3D greedy `/fill` merging (up to 32,768 cells per command)
+ *     while bounding temporary working memory to <= 1 macro tile (~1-2 MB).
+ *  3. Skips completely empty macro tiles in O(1) with zero memory or lease allocation.
+ */
+export function planMacroTiles(
+    min: [number, number, number],
+    size: [number, number, number],
+    presentChunks: Array<[number, number, number, number, number]>,
+    mirrorX: boolean,
+    mirrorZ: boolean,
+    rotation: 0 | 90 | 180 | 270,
+    includeEmptyAir: boolean,
+    tileSize = 64
+): MacroTile[] {
+    const [sx, sy, sz] = size;
+    const cx0 = floorDiv16(min[0]);
+    const cy0 = floorDiv16(min[1]);
+    const cz0 = floorDiv16(min[2]);
+    const cx1 = floorDiv16(min[0] + sx - 1);
+    const cy1 = floorDiv16(min[1] + sy - 1);
+    const cz1 = floorDiv16(min[2] + sz - 1);
+
+    const tileMap = new Map<string, MacroTile>();
+    const addChunk = (
+        cx: number,
+        cy: number,
+        cz: number,
+        packId: number,
+        offset: number
+    ) => {
+        const baseX = cx * 16 - min[0];
+        const baseY = cy * 16 - min[1];
+        const baseZ = cz * 16 - min[2];
+        const xs = Math.max(0, -baseX);
+        const ys = Math.max(0, -baseY);
+        const zs = Math.max(0, -baseZ);
+        const xe = Math.min(16, sx - baseX);
+        const ye = Math.min(16, sy - baseY);
+        const ze = Math.min(16, sz - baseZ);
+        if (xs >= xe || ys >= ye || zs >= ze) return;
+        const x0 = baseX + xs;
+        const y0 = baseY + ys;
+        const z0 = baseZ + zs;
+        const dx = xe - xs;
+        const dy = ye - ys;
+        const dz = ze - zs;
+        const { rx0, rz0, rx1, rz1 } = transformBoxXZ(
+            x0, z0, x0 + dx - 1, z0 + dz - 1,
+            sx, sz, mirrorX, mirrorZ, rotation
+        );
+        const ry0 = y0;
+        const ry1 = y0 + dy - 1;
+        const tx = Math.floor(rx0 / tileSize);
+        const ty = Math.floor(ry0 / tileSize);
+        const tz = Math.floor(rz0 / tileSize);
+        const key = tx + "," + tz + "," + ty;
+        let tile = tileMap.get(key);
+        if (tile == null) {
+            tile = { tx, ty, tz, rx0, ry0, rz0, rx1, ry1, rz1, chunks: [] };
+            tileMap.set(key, tile);
+        } else {
+            if (rx0 < tile.rx0) tile.rx0 = rx0;
+            if (ry0 < tile.ry0) tile.ry0 = ry0;
+            if (rz0 < tile.rz0) tile.rz0 = rz0;
+            if (rx1 > tile.rx1) tile.rx1 = rx1;
+            if (ry1 > tile.ry1) tile.ry1 = ry1;
+            if (rz1 > tile.rz1) tile.rz1 = rz1;
+        }
+        tile.chunks.push({ x0, y0, z0, dx, dy, dz, rx0, rx1, ry0, ry1, rz0, rz1, packId, offset });
+    };
+
+    const presentSet = includeEmptyAir ? new Set<string>() : null;
+    for (let i = 0; i < presentChunks.length; i++) {
+        const [cx, cy, cz, packId, offset] = presentChunks[i];
+        if (presentSet != null) presentSet.add(cx + "," + cy + "," + cz);
+        addChunk(cx, cy, cz, packId, offset);
+    }
+
+    if (includeEmptyAir && presentSet != null) {
+        for (let cy = cy0; cy <= cy1; cy++) {
+            for (let cz = cz0; cz <= cz1; cz++) {
+                for (let cx = cx0; cx <= cx1; cx++) {
+                    if (presentSet.has(cx + "," + cy + "," + cz)) continue;
+                    addChunk(cx, cy, cz, -1, 0);
+                }
+            }
+        }
+    }
+
+    const tiles = Array.from(tileMap.values());
+    tiles.sort((a, b) => (a.tx - b.tx) || (a.tz - b.tz) || (a.ty - b.ty));
+    return tiles;
+}

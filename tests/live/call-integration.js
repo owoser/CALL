@@ -2825,6 +2825,135 @@ async function runSuite() {
         }
     });
 
+    // --- Plan A: Stateful 3D greedy /fill across chunks + mc.setBlock(nbt) + on-demand TargetHint ---
+    await checkAsync("ca.statefulFillAndSetBlockNbt", async () => {
+        const fp = fakePlayer(sim);
+        const { acquire } = require(path.join(M.root, "core", "src", "game", "Chunks.js"));
+        const Cmd = require(path.join(M.root, "core", "src", "game", "Cmd.js"));
+        const Chunks = require(path.join(M.root, "core", "src", "game", "Chunks.js"));
+        const W = 32, H = 8, D = 32;
+        const srcPos = { x: BX - 16, y: BY + 40, z: BZ - 16 };
+        const dst = { x: BX - 16, y: BY + 56, z: BZ - 16 };
+        const probePos = { x: BX - 16, y: BY + 72, z: BZ - 16 };
+        const setupArea = new M.Area3(
+            new M.Pos3(srcPos.x, srcPos.y, srcPos.z, DIM),
+            new M.Pos3(dst.x + W - 1, probePos.y + 2, dst.z + D - 1, DIM)
+        );
+        const lease = await acquire(setupArea, "stateful32");
+        try {
+            // 1) Directly verify LSE mc.setBlock(x, y, z, dim, NbtCompound) preserves block states
+            mc.setBlock(probePos.x, probePos.y, probePos.z, DIM, "minecraft:air", 0);
+            const stairsNbt = new NbtCompound({
+                name: new NbtString("minecraft:oak_stairs"),
+                states: new NbtCompound({
+                    weirdo_direction: new NbtInt(2),
+                    upside_down_bit: new NbtByte(1),
+                }),
+                version: new NbtInt(18168865),
+            });
+            const sbOk = mc.setBlock(probePos.x, probePos.y, probePos.z, DIM, stairsNbt);
+            const sbGot = mc.getBlock(probePos.x, probePos.y, probePos.z, DIM);
+            const sbStates = statesOf(sbGot);
+            const setBlockNbtWorks = sbOk === true
+                && String(sbGot.type) === "minecraft:oak_stairs"
+                && sbStates.includes('"weirdo_direction"=2')
+                && sbStates.includes('"upside_down_bit"=true');
+            mc.setBlock(probePos.x, probePos.y, probePos.z, DIM, "minecraft:air", 0);
+
+            // 2) Build a 32x8x32 stateful build spanning 2x2 16^3 SGPK chunks
+            const fill = (x0, y0, z0, x1, y1, z1, spec) => {
+                const res = Cmd.runNow("/fill " + x0 + " " + y0 + " " + z0 + " " + x1 + " " + y1 + " " + z1 + " " + spec);
+                assert(res.ok || Chunks.classifyCmdError(res.out, res.ok) === "noop",
+                    "setup /fill failed (" + spec + "): " + res.out);
+            };
+            fill(srcPos.x, srcPos.y, srcPos.z, srcPos.x + W - 1, srcPos.y + H - 1, srcPos.z + D - 1, "minecraft:air");
+            fill(dst.x, dst.y, dst.z, dst.x + W - 1, dst.y + H - 1, dst.z + D - 1, "minecraft:air");
+
+            // Layer y=0: 32x1x32 top smooth_stone_slab (namespaced string state!)
+            fill(srcPos.x, srcPos.y, srcPos.z, srcPos.x + W - 1, srcPos.y, srcPos.z + D - 1, 'minecraft:smooth_stone_slab ["minecraft:vertical_half"="top"]');
+            // Layer y=1: 32x1x16 upside-down oak_stairs facing dir=2 + 32x1x16 oak_log X axis
+            fill(srcPos.x, srcPos.y + 1, srcPos.z, srcPos.x + W - 1, srcPos.y + 1, srcPos.z + 15, 'minecraft:oak_stairs ["weirdo_direction"=2,"upside_down_bit"=true]');
+            fill(srcPos.x, srcPos.y + 1, srcPos.z + 16, srcPos.x + W - 1, srcPos.y + 1, srcPos.z + D - 1, 'minecraft:oak_log ["pillar_axis"="x"]');
+            // Layer y=2: 32x1x8 open spruce_trapdoor (int + 2 bool states!)
+            fill(srcPos.x, srcPos.y + 2, srcPos.z, srcPos.x + W - 1, srcPos.y + 2, srcPos.z + 7, 'minecraft:spruce_trapdoor ["direction"=1,"open_bit"=true,"upside_down_bit"=false]');
+            // Layer y=3..6: 32x4x2 stone_bricks wall across chunk boundary
+            fill(srcPos.x, srcPos.y + 3, srcPos.z, srcPos.x + W - 1, srcPos.y + 6, srcPos.z + 1, "minecraft:stone_bricks");
+
+            const area = new M.Area3(
+                new M.Pos3(srcPos.x, srcPos.y, srcPos.z, DIM),
+                new M.Pos3(srcPos.x + W - 1, srcPos.y + H - 1, srcPos.z + D - 1, DIM)
+            );
+            const copyComplex = await new Promise((resolve, reject) => {
+                M.StructureService.copy(fp, [new M.Structure(area, "stateful32")], false, {}, resolve);
+                setTimeout(() => reject(new Error("stateful copy timed out")), 40000);
+            });
+
+            // 3) Paste WITHOUT undoSave (exercises on-demand probeTargetHint + stateful cross-chunk /fill!)
+            const t0 = Date.now();
+            await new Promise((resolve, reject) => {
+                M.StructureService.paste(
+                    fp, new M.Pos3(dst.x, dst.y, dst.z, DIM), { copy: copyComplex },
+                    resolve, "none", "0_degrees", "inplace", false
+                ).catch(reject);
+                setTimeout(() => reject(new Error("stateful paste0 timed out")), 40000);
+            });
+            const paste0Ms = Date.now() - t0;
+
+            // Verify every stateful layer on both sides of the x=16 chunk border
+            for (const xOff of [0, 15, 16, 31]) {
+                const slab = mc.getBlock(dst.x + xOff, dst.y, dst.z + 10, DIM);
+                assert(String(slab.type) === "minecraft:smooth_stone_slab", "slab missing at xOff=" + xOff);
+                assert(statesOf(slab).includes('"minecraft:vertical_half"="top"'), "slab half wrong at xOff=" + xOff + ": " + statesOf(slab));
+
+                const st = mc.getBlock(dst.x + xOff, dst.y + 1, dst.z + 5, DIM);
+                assert(String(st.type) === "minecraft:oak_stairs", "stairs missing at xOff=" + xOff);
+                assert(statesOf(st).includes('"weirdo_direction"=2') && statesOf(st).includes('"upside_down_bit"=true'),
+                    "stairs state wrong at xOff=" + xOff + ": " + statesOf(st));
+
+                const log = mc.getBlock(dst.x + xOff, dst.y + 1, dst.z + 20, DIM);
+                assert(String(log.type) === "minecraft:oak_log", "log missing at xOff=" + xOff);
+                assert(statesOf(log).includes('"pillar_axis"="x"'), "log axis wrong at xOff=" + xOff + ": " + statesOf(log));
+
+                const td = mc.getBlock(dst.x + xOff, dst.y + 2, dst.z + 3, DIM);
+                assert(String(td.type) === "minecraft:spruce_trapdoor", "trapdoor missing at xOff=" + xOff);
+                assert(statesOf(td).includes('"direction"=1') && statesOf(td).includes('"open_bit"=true'),
+                    "trapdoor state wrong at xOff=" + xOff + ": " + statesOf(td));
+            }
+
+            // 4) Clear dst and paste rotated 90 degrees: X-axis log becomes Z-axis, stairs dir 2 -> 1
+            fill(dst.x, dst.y, dst.z, dst.x + W - 1, dst.y + H - 1, dst.z + D - 1, "minecraft:air");
+            const t1 = Date.now();
+            await new Promise((resolve, reject) => {
+                M.StructureService.paste(
+                    fp, new M.Pos3(dst.x, dst.y, dst.z, DIM), { copy: copyComplex },
+                    resolve, "none", "90_degrees", "inplace", false
+                ).catch(reject);
+                setTimeout(() => reject(new Error("stateful paste90 timed out")), 40000);
+            });
+            const paste90Ms = Date.now() - t1;
+
+            // Under 90_degrees clockwise: (lx, lz) -> (D - 1 - lz, lx).
+            // So original (x=5, z=20) log lands at (rx=31-20=11, rz=5) with pillar_axis="z"!
+            const rotLog = mc.getBlock(dst.x + 11, dst.y + 1, dst.z + 5, DIM);
+            assert(String(rotLog.type) === "minecraft:oak_log", "rotated log missing: " + rotLog.type);
+            assert(statesOf(rotLog).includes('"pillar_axis"="z"'), "rotated log axis wrong: " + statesOf(rotLog));
+
+            // Original (x=5, z=5) stairs (dir=2, upside_down=true) -> lands at (rx=26, rz=5) with dir=1, upside_down=true
+            const rotStairs = mc.getBlock(dst.x + 26, dst.y + 1, dst.z + 5, DIM);
+            assert(String(rotStairs.type) === "minecraft:oak_stairs", "rotated stairs missing: " + rotStairs.type);
+            assert(statesOf(rotStairs).includes('"weirdo_direction"=1') && statesOf(rotStairs).includes('"upside_down_bit"=true'),
+                "rotated stairs state wrong: " + statesOf(rotStairs));
+
+            // Clean up
+            fill(srcPos.x, srcPos.y, srcPos.z, srcPos.x + W - 1, srcPos.y + H - 1, srcPos.z + D - 1, "minecraft:air");
+            fill(dst.x, dst.y, dst.z, dst.x + W - 1, dst.y + H - 1, dst.z + D - 1, "minecraft:air");
+            M.StructureService.clearCopy(fp);
+            return "32x8x32 stateful 2x2-chunk (2560 stateful blocks): mc.setBlock(nbt)=" + setBlockNbtWorks + ", paste0=" + paste0Ms + "ms, paste90=" + paste90Ms + "ms";
+        } finally {
+            lease.release();
+        }
+    });
+
 }
 
 function finish() {

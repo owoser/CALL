@@ -11,6 +11,18 @@ is no longer maintained upstream. The 3.0.0 line targets **LeviLamina 26.51.x** 
 See [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) for the platform behaviour these
 fixes are based on.
 
+## [4.2.1]
+
+进一步压榨纯脚本/BDS 落块引擎吞吐：放开**有状态方块 3D 贪心 `/fill` 合批**、升级为 **64×64×64 宏块跨 Chunk 合并**（消除超大建筑滚动租约抖动）、启用 **`mc.setBlock(nbt)` 单次直写**与**按需轻量 `TargetHint` 探测**，显著加快带楼梯/原木/半砖建筑的粘贴与 `/ca undo` 撤销速度。
+
+### 优化与修复
+
+- **有状态方块接入 3D 贪心 `/fill` 合批**：新增 `formatFillStates()` 将调色板 NBT 状态（`Byte(0/1) → true/false`、`Int/Short`、`String` 与带命名空间状态键）预渲染为 BDS 1.26 `/fill` 语法，使成排楼梯、半砖、原木、树叶、围墙、活板门等结构方块连续 ≥ 3 格直接合并为 C++ `/fill`；双格门/床/液体/重力/附着类自动排除，且任何方块一旦被 BDS 拒绝 `/fill` 会自动按调色板项熔断并无损回退逐格 `setNbt`。
+- **64×64×64 宏块跨 Chunk 合并 + 消除租约抖动**：新增 `planMacroTiles()` 按目标空间 64×64 水平切片 × 64 高度分组并严格按 `(tx, tz, ty)` 排序，让相邻 16³ SGPK Chunk 跨边界合并为最高 32,768 格的巨型 `/fill`，同时避免数百万格建筑反复来回切换 `tickingarea` 租约（`256×112×256` 租约切换从 448 次降至 ≤ 16 次）；配合 4-Pack LRU 缓存将临时内存稳控在单宏块量级。
+- **`mc.setBlock(x, y, z, dim, blockNbt)` 单次直写**：对有 `TargetHint` 的非载体有状态方块直接单次写入方块 NBT，省去前置 `mc.getBlock()`，跨引擎调用减半（失败自动回退原路径）。
+- **无 `TargetHint` 场景按需轻量探测**：`/ca undo`、关闭撤销快照（`saveUndo=false`）或直接 `/ca load` 面对 ≥ 256 格宏块时，自动通过单次 `mc.getStructure` 构造局部 `TargetHint`，在完整保留防箱子掉落（`silentContainerClear`）的同时解锁全部 `/fill` 合批（真机 48×20×48 撤销耗时由 690 ms 降至 155 ms，提速约 4.5×；32×8×32 含 2,560 个有状态方块跨 2×2 Chunk 粘贴仅 12 ms）。
+- **修复非主世界 `/fill` 维度**：`tryFillBox` 在下界/末地自动包裹 `/execute in <dim> run fill ...`，避免跨维度粘贴时 `/fill` 落到主世界。
+
 ## [4.2.0]
 
 大幅重构复制、粘贴、加载与 3D 形状生成的落块管线，引入 **SGPK 稀疏流式直写**、**3D 贪心 `/fill` 合批**、**单 tick 耗时预算调度**与默认开启的 **「忽略空气粘贴」**，在稳住 20 TPS 的同时实现超大建筑极速粘贴与撤销。

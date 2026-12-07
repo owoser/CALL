@@ -241,3 +241,164 @@ test('placeSgpkStreamAsync enforces maxRestoreBlocks per 64x64 slice (allows 7M+
         }
     }
 });
+
+test('formatFillStates renders byte->bool, int, string, namespaced keys and rejects invalid types', () => {
+    const Fast = mod('structure/FastFillPlan.js');
+    assert.equal(Fast.formatFillStates(undefined), '');
+    assert.equal(Fast.formatFillStates({}), '');
+    assert.equal(
+        Fast.formatFillStates({
+            weirdo_direction: { type: 3, value: 2 },
+            upside_down_bit: { type: 1, value: 1 },
+            open_bit: { type: 1, value: 0 },
+        }),
+        '["weirdo_direction"=2,"upside_down_bit"=true,"open_bit"=false]'
+    );
+    assert.equal(
+        Fast.formatFillStates({
+            'minecraft:vertical_half': { type: 8, value: 'top' },
+        }),
+        '["minecraft:vertical_half"="top"]'
+    );
+    assert.equal(Fast.formatFillStates({ bad: { type: 1, value: 2 } }), null, 'non-bool byte must fall back');
+    assert.equal(Fast.formatFillStates({ bad: { type: 5, value: 1.5 } }), null, 'float state must fall back');
+    assert.equal(Fast.formatFillStates({ 'bad key': { type: 3, value: 1 } }), null, 'illegal key must fall back');
+});
+
+test('isFillUnsafeBlock allows structural blocks & trapdoors/sandstone while excluding doors/liquids/gravity', () => {
+    const Fast = mod('structure/FastFillPlan.js');
+    assert.equal(Fast.isFillUnsafeBlock('minecraft:oak_stairs'), false);
+    assert.equal(Fast.isFillUnsafeBlock('minecraft:oak_log'), false);
+    assert.equal(Fast.isFillUnsafeBlock('minecraft:smooth_stone_slab'), false);
+    assert.equal(Fast.isFillUnsafeBlock('minecraft:spruce_trapdoor'), false);
+    assert.equal(Fast.isFillUnsafeBlock('minecraft:sandstone'), false);
+    assert.equal(Fast.isFillUnsafeBlock('minecraft:red_sandstone_stairs'), false);
+    assert.equal(Fast.isFillUnsafeBlock('minecraft:oak_door'), true);
+    assert.equal(Fast.isFillUnsafeBlock('minecraft:sand'), true);
+    assert.equal(Fast.isFillUnsafeBlock('minecraft:water'), true);
+    assert.equal(Fast.isFillUnsafeBlock('minecraft:redstone_wire'), true);
+});
+
+test('planMacroTiles groups 256x112x256 chunks strictly by (tx, tz, ty) with zero slice thrashing', () => {
+    const Fast = mod('structure/FastFillPlan.js');
+    const chunks = [];
+    // Populate chunks in SGPK (cy, cz, cx) order across 4x4 horizontal 64x64 slices
+    for (let cy = 0; cy < 7; cy++) {
+        for (let cz = 0; cz < 16; cz++) {
+            for (let cx = 0; cx < 16; cx++) {
+                chunks.push([cx, cy, cz, 0, 0]);
+            }
+        }
+    }
+    const tiles = Fast.planMacroTiles([0, 0, 0], [256, 112, 256], chunks, false, false, 0, false, 64);
+    // 4 * 4 horizontal slices * 2 vertical 64-high layers = 32 macro tiles
+    assert.equal(tiles.length, 32);
+    // Verify horizontal slice (tx, tz) never revisits an earlier slice after moving on
+    const seenSlices = new Set();
+    let prevSlice = '';
+    for (const tile of tiles) {
+        const s = tile.tx + ',' + tile.tz;
+        if (s !== prevSlice) {
+            assert.ok(!seenSlices.has(s), 'horizontal slice revisited (would thrash tickingarea): ' + s);
+            seenSlices.add(s);
+            prevSlice = s;
+        }
+    }
+    assert.equal(seenSlices.size, 16);
+});
+
+test('placeSgpkStreamAsync merges stateful blocks across 16x16 chunk borders into single /fill, supports nether /execute, and circuit-breaks rejected /fill', async () => {
+    const Sgpk = mod('io/SgpkCodec.js');
+    const { Pos3 } = mod('common/Pos3.js');
+
+    // 32x1x4 strip spanning TWO 16x16x16 SGPK chunks:
+    //   z=0..1: 32x1x2 oak_stairs (stateful, should merge into ONE 32x1x2 /fill across chunk border!)
+    //   z=2..3: 32x1x2 custom:weird_block with state (mock rejects /fill -> circuit-breaks once and falls back to setNbt)
+    const sx = 32, sy = 1, sz = 4;
+    const indices = new Array(sx * sy * sz).fill(0);
+    for (let x = 0; x < sx; x++) {
+        for (let z = 0; z < sz; z++) {
+            indices[x * sy * sz + 0 * sz + z] = z < 2 ? 1 : 2;
+        }
+    }
+    const buf = Sgpk.encodeSgpkFromLayout({
+        size: [sx, sy, sz],
+        indices,
+        palette: [
+            { name: 'minecraft:air', states: {}, version: 0 },
+            { name: 'minecraft:oak_stairs', states: { weirdo_direction: { type: 3, value: 2 }, upside_down_bit: { type: 1, value: 1 } }, version: 0 },
+            { name: 'custom:weird_block', states: { mode: { type: 3, value: 7 } }, version: 0 },
+        ],
+    }, 'cross_chunk_stateful', [0, 0, 0], { profile: 'fast' });
+
+    const cmds = [];
+    let nbtWrites = 0;
+    const saved = {
+        mc: globalThis.mc,
+        ll: globalThis.ll,
+        logger: globalThis.logger,
+        JsonConfigFile: globalThis.JsonConfigFile,
+        NbtCompound: globalThis.NbtCompound,
+        NbtString: globalThis.NbtString,
+        NbtInt: globalThis.NbtInt,
+        NbtByte: globalThis.NbtByte,
+    };
+    const fakeCfg = { maxRestoreBlocks: 2000000, silentContainerClear: false, placeTickBudgetMs: 15 };
+    globalThis.JsonConfigFile = class {
+        constructor() {}
+        get(k, d) { return k in fakeCfg ? fakeCfg[k] : d; }
+        set(k, v) { fakeCfg[k] = v; return true; }
+        init() { return true; }
+        reload() { return true; }
+    };
+    globalThis.logger = { info() {}, warn() {}, error() {}, debug() {} };
+    globalThis.ll = { hasExported: () => false, import: () => () => null };
+    globalThis.NbtCompound = class { constructor(v) { this.v = v; } };
+    globalThis.NbtString = class { constructor(v) { this.v = v; } };
+    globalThis.NbtInt = class { constructor(v) { this.v = v; } };
+    globalThis.NbtByte = class { constructor(v) { this.v = v; } };
+    globalThis.mc = {
+        runcmdEx: (cmd) => {
+            cmds.push(cmd);
+            if (cmd.includes('custom:weird_block')) {
+                return { success: false, output: 'Syntax error: unexpected state' };
+            }
+            return { success: true, output: '64 blocks filled' };
+        },
+        setBlock: () => true,
+        getBlock: () => ({
+            type: 'minecraft:air',
+            setNbt: () => { nbtWrites++; return true; },
+            hasContainer: () => false,
+        }),
+    };
+
+    try {
+        const Placement = mod('structure/StructurePlacement.js');
+        const Config = mod('common/Config.js').default;
+        const origGet = Config.get;
+        try {
+            Config.get = (file, key, def) => (key in fakeCfg ? fakeCfg[key] : def);
+            // Place in Nether (dimid = 1) to verify /execute in nether run fill ...
+            const written = await Placement.placeSgpkStreamAsync(buf, new Pos3(100, 64, 200, 1), 2000, {
+                restore: true,
+                writeAir: false,
+            });
+            assert.equal(written, 128, 'all 64 stairs + 64 fallback custom blocks should be written');
+            const stairCmds = cmds.filter((c) => c.includes('minecraft:oak_stairs'));
+            assert.equal(stairCmds.length, 1, 'cross-chunk 32x1x2 stairs must merge into ONE /fill command');
+            assert.ok(stairCmds[0].startsWith('/execute in nether run fill 100 64 200 131 64 201 minecraft:oak_stairs '), 'got: ' + stairCmds[0]);
+            assert.ok(stairCmds[0].includes('"weirdo_direction"=2') && stairCmds[0].includes('"upside_down_bit"=true'), 'got: ' + stairCmds[0]);
+            const weirdCmds = cmds.filter((c) => c.includes('custom:weird_block'));
+            assert.equal(weirdCmds.length, 1, 'rejected block must circuit-break after 1 attempt');
+            assert.equal(nbtWrites, 64, 'rejected box must cleanly fall back to 64 per-cell setNbt writes');
+        } finally {
+            Config.get = origGet;
+        }
+    } finally {
+        for (const [k, v] of Object.entries(saved)) {
+            if (v === undefined) delete globalThis[k];
+            else globalThis[k] = v;
+        }
+    }
+});
