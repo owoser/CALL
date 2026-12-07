@@ -40,7 +40,7 @@
 3. 在 `plugins/CALL/data/export` 目录下可找到导出后的文件
 
 指令说明：
-- `格式名` 目前支持的格式有: mcstructure
+- `格式名` 支持 `sgpk`（推荐，单文件体积更小）与 `mcstructure`（基岩原生格式）
 - `结构id` 一串字符组成的id
 - `是否包含实体` 可不输入，默认为false
 - `文件名称` 导出后文件的名称，可不输入，默认为结构id
@@ -50,7 +50,7 @@
 2. 在后台输入指令：`call import <文件名> <玩家名> [是否包含实体] [结构名称]` 即可将文件导入为结构给某个玩家
 
 指令说明：
-- `文件名` 需要导入文件的名称（需要输入后缀名），目前支持的格式有: mcstructure
+- `文件名` 需要导入文件的名称（需要输入后缀名），支持 `.sgpk` 与 `.mcstructure`
 - `玩家名` 一个使用过CALL的玩家的玩家名，导入后会将结构加入到该玩家的保存中
 - `是否包含实体` 可不输入，默认为false
 - `结构名称` 结构的名称，默认为当前时间
@@ -63,7 +63,7 @@
 
 1. 到 [Releases](https://github.com/owoser/CALL/releases/latest) 下载最新的 `CALL-<版本>.zip`
 2. 解压覆盖 `plugins/CALL` 里的程序文件
-3. **保留** `plugins/CALL/data`（配置、玩家设置、已保存的结构都在里面）
+3. **保留** `plugins/CALL/config` 与 `plugins/CALL/data`（配置、玩家设置、已保存的结构都在里面）
 4. 重启服务器
 
 ## 3.x 常见问题
@@ -86,3 +86,21 @@
 - `displayProgressBar`：每个玩家自己的开关。
 
 > 1.x 的 boss 条因颜色越界会踢客户端；该问题已修复，4.0.0 起可以放心选 `bossbar`。
+
+## 4.1.0 常见问题
+
+### 启动报「启动失败：未检测到必需的前置库 HologramLib」？
+4.1.0 起 HologramLib 为必需前置库。请安装与你服务端版本对应的发布包（26.51 线用 `26.51.11+`，26.60 线用 `26.60.8+`）：
+- GitHub：<https://github.com/Ieckseyr/HologramLib/releases>
+- lip 安装：`lip install github.com/Ieckseyr/HologramLib`
+
+### 点粘贴魔杖提示「请先使用预览魔杖确认位置后再进行粘贴」？
+这是 4.1.0 新增的防误触保护：默认必须先用预览魔杖（或加载结构预览）确认落点后再用粘贴魔杖粘贴。如果你习惯直接粘贴，打开 **主菜单 → 设置 → 其他设置 → 开启「无预览粘贴」** 即可恢复（手动 `/ca paste` 指令不受影响）。
+
+### 怎么在加载已保存 / 公共结构前先预览和微调？
+- 在菜单「我的结构 / 公共结构」点选结构后，加载表单里的 **「先预览再粘贴」默认开启**，点提交即可进入实时预览；
+- 也可以直接输入 `/ca preview load <id>`；
+- 预览期间可用预览魔杖（旋转/换落点/取消）、调整魔杖（逐格微调/切换旋转基准）、粘贴魔杖（确认落地），不会覆盖你原本复制的剪贴板。
+
+### `.sgpk` 和 `.mcstructure` 有什么区别？旧结构还能用吗？
+`.sgpk`（[StructGenPack](https://github.com/Cascatelle/StructGenPack)）是单文件压缩格式，体积更小、无需切片且完整保存含水层数据；`.mcstructure` 为基岩原生格式，方便直接给结构方块或外部软件使用。CALL 默认保存为 `.sgpk`（可在 `configs.jsonc` 用 `defaultSaveFormat` 调整，保存表单内也可随时切换），同时**完全兼容**已有 `.mcstructure` 文件，无需转换。

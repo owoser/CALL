@@ -21,6 +21,7 @@
   * [开发须知](dev/plugin.md)
   * [形状包 API](dev/shape.md)
   * [架构与平台坑](dev/architecture.md)
+  * [含水层原生桥接](dev/extra-block-bridge.md)
   * [真机踩坑台账](dev/pitfalls.md)
   * [发版规范](dev/release.md)
 * 其他

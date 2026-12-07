@@ -98,10 +98,13 @@ LL3 要求插件目录名与 `manifest.json` 里的 `name` 完全一致，否则
 启动完成后，控制台应当出现：
 
 ~~~text
-[CALL] LegacyScriptEngine ... 版本提示（若过低会警告）
-[CALL] [CALL][command] /call registered (alias: /ca)
-[CALL] 4.0.0 ready (root: <你的路径>/plugins/CALL)
-[CALL] config: <你的路径>/plugins/CALL/assets/configs.json
+[CALL] HologramLib 26.51.11 (ABI 1.37.0 / LSE 1.0.0 · 450 exports) — 状态✓ 批量✓ 方块实体✓ 粘贴同步✓ swing✓
+[CALL] [command] /call registered (alias: /ca)
+[CALL] 4.1.0 ready (root: <你的路径>/plugins/CALL)
+[CALL] config: <你的路径>/plugins/CALL/config/configs.jsonc
+[CALL] data  : <你的路径>/plugins/CALL/data
+[CALL] format: SGPK 1.1 (spec v1.2.0, MIT) — 默认保存: sgpk，兼容 .mcstructure
+[CALL] tool items ready
 ~~~
 
 然后进游戏输入 `/ca help` 能看到菜单即可。
@@ -111,12 +114,12 @@ LL3 要求插件目录名与 `manifest.json` 里的 `name` 完全一致，否则
 | 路径 | 内容 |
 |---|---|
 | `plugins/CALL/node_modules/` | 运行时依赖，**由 LSE 自动执行 `npm install --omit=dev` 安装**（首次启动会慢一点，需要能访问 npm 源） |
-| `plugins/CALL/config/configs.json` | 全局配置（带注释，见[配置参考](user/config.md)） |
+| `plugins/CALL/config/configs.jsonc` | 全局配置（带注释，见[配置参考](user/config.md)） |
 | `plugins/CALL/config/userlist.json` | 白名单（`permission` 为 `customize` 时使用） |
 | `plugins/CALL/config/permission.json` | 按文件维护的白名单 |
 | `plugins/CALL/data/settings.json` | 玩家个人设置 |
 | `plugins/CALL/data/structures.json` | 玩家结构索引 |
-| `plugins/CALL/data/nbt/` | 结构切片文件（`.mcstructure`） |
+| `plugins/CALL/data/nbt/` | 结构文件（默认单文件 `.sgpk`，完全兼容 `.mcstructure` 与 `public/` 公共结构） |
 | `plugins/CALL/data/shapes/` | 第三方形状包 |
 | `plugins/CALL/data/import` / `export` | 导入 / 导出暂存 |
 
@@ -139,10 +142,10 @@ LL3 要求插件目录名与 `manifest.json` 里的 `name` 完全一致，否则
 
 ## 从旧版本升级
 
-**直接覆盖** `plugins/CALL` 里的程序文件即可，**不要**删除 `userdata` —— 配置、玩家设置、已保存的结构都在里面，格式与 1.x 完全兼容。
+**直接覆盖** `plugins/CALL` 里的程序文件即可，**保留 `config/` 与 `data/`**（若从 3.0.x / 1.x 升级，保留旧 `userdata/` 会自动迁移）。配置、玩家设置、已保存的 `.sgpk` / `.mcstructure` 结构都会自动保留兼容。
 
 详见[从 1.x / 2.0 升级](user/migrate.md)。
 
 ## 卸载
 
-删除 `plugins/CALL` 整个目录即可。`userdata` 里的结构文件是普通文件，需要保留的话先备份出来。
+删除 `plugins/CALL` 整个目录即可。`data/nbt/` 里的结构文件（`.sgpk` / `.mcstructure`）是普通文件，需要保留的话先备份出来。

@@ -10,10 +10,10 @@
 配置文件的真实路径是：
 
 ~~~text
-plugins/CALL/assets/configs.json
+plugins/CALL/config/configs.jsonc
 ~~~
 
-Windows 服务器上形如 `F:\SER-01\plugins\CALL\userdata\config\configs.json`。启动日志里也会打印一次这个绝对路径（`[CALL] config: ...`），不确定时直接看日志。
+Windows 服务器上形如 `F:\SER-01\plugins\CALL\config\configs.jsonc`（旧版升级过来的可能是同目录下的 `configs.json`）。启动日志里也会打印一次这个绝对路径（`[CALL] config: ...`），不确定时直接看日志。
 
 !> **原版文档写的 `CALL/assets/configs.json` 是笔误。**
 原作者 1.6.1 的代码里配置一直写在 `config` 下；`plugins/CALL/assets/` 只放只读资源（`check.json`、`help.json`、`icons.json`、`item_texture.json`、`url.json`、`lang/*.lang`），**不要**去那里找。
@@ -159,4 +159,4 @@ Windows 服务器上形如 `F:\SER-01\plugins\CALL\userdata\config\configs.json`
 ## 改错了怎么办
 
 - 只是值写错：按上表填回默认值，然后 `/ca reload`；
-- 文件解析不了：删掉 `plugins/CALL/assets/configs.json` 后重启，插件会从内置模板重新生成默认配置（覆盖配置项本身，玩家数据与结构文件不受影响）。
+- 文件解析不了：删掉 `plugins/CALL/config/configs.jsonc` 后重启，插件会从内置模板重新生成默认配置（覆盖配置项本身，玩家数据与结构文件不受影响）。

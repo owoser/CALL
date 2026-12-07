@@ -80,8 +80,21 @@
 
 - `id`：结构的id，使用`/call list`查看所有保存的结构的id
 
+## 预览已保存结构 `preview load`（4.1.0 新增）
+将私有保存结构或 `data/nbt/public/<结构名>/` 公共结构载入实时预览（同时兼容 `.sgpk` 与 `.mcstructure`），**不会覆盖剪贴板**；随后可用预览魔杖（旋转/换落点/取消）、调整魔杖（逐格微调/切换旋转基准）、粘贴魔杖（确认落地并支持 `/ca undo` 撤销）完成摆放。
+
+在图形化菜单中打开结构加载表单时，**「先预览再粘贴」默认开启**，提交即执行本指令。
+#### 指令
+
+> /call \<preview | pv :enum\> \<load | ld :enum\> \<id :string\> \[pos :int\] \[0_degrees | 90_degrees | 180_degrees | 270_degrees :enum\] \[none | x | z | xz\]
+
+- `id`：私有结构 id 或公共结构文件夹名（含空格请加引号）
+- `pos`：初始预览落点，缺省为当前脚下坐标
+- `0_degrees | 90_degrees | 180_degrees | 270_degrees`：初始旋转角度，缺省为 `0_degrees`
+- `none | x | z | xz`：初始镜像轴，缺省为 `none`
+
 ## 加载结构 `load`
-将保存的结构加载到指定位置（同时兼容 `.sgpk` 与 `.mcstructure` 两种格式，含放入 `data/nbt/public/<结构名>/` 的公开结构）
+直接将保存的结构写入指定位置（不经预览；同时兼容 `.sgpk` 与 `.mcstructure` 两种格式，含 `data/nbt/public/<结构名>/` 公开结构）
 #### 指令
 
 > /call \<load | lo :enum\> \<id :string\> \[pos :int\] \[0_degrees | 90_degrees | 180_degrees | 270_degrees :enum\] \[none | x | z | xz\]

@@ -89,7 +89,7 @@ Everything is available as `/call ...` and `/ca ...`.
 | Structures | `save`, `load`, `list`, `delete`, `public`, `private` |
 | Shapes | `shape list`, `shape load <pack> <index>` |
 | Tools | `tools` (give the bundled wands), `tools list`, `tools status`, `tools pack`, `tools debug` |
-| Preview | `preview set / click / move / rotate / mirror / pivot / nudge / confirm / cancel`, `preview mode`, `preview probe`, `preview trim`, `preview info` |
+| Preview | `preview load <id> [pos] [deg] [mirror]`, `preview set / click / move / rotate / mirror / pivot / nudge / confirm / cancel`, `preview mode`, `preview probe`, `preview trim`, `preview info` |
 | Misc | `menu`, `tool`, `texture`, `block`, `setting`, `help`, `on`, `off` |
 | Console | `add <player>`, `ban <player>`, `list`, `import`, `export`, `shape list` |
 
@@ -103,8 +103,8 @@ in the `call:` namespace - no vanilla id is reused, so nothing can collide with 
 | `call:gear` | - | open the menu |
 | `call:wand_select` | point A | point B |
 | `call:wand_copy` | - | copy the selection |
-| `call:wand_paste` | - | paste at the clicked block |
-| `call:wand_preview` | move anchor | set anchor / rotate 90 degrees (sneak = confirm) |
+| `call:wand_paste` | confirm preview paste | confirm preview paste (blocked without preview by default to prevent misclicks; enable `pasteWithoutPreview` in Other Settings for direct paste) |
+| `call:wand_preview` | move anchor (sneak = cancel) | set anchor / rotate 90 degrees |
 | `call:wand_adjust` | switch rotation pivot | nudge one block along the clicked face (sneak = opposite) |
 
 `/ca tools` hands them out (creative only, no recipe). The packs are installed into
@@ -148,7 +148,9 @@ Keys added in 2.0.0 / 3.x:
 | `previewMode` | `"ghost"` | `ghost` = real block preview via per-client overrides, `wireframe` = outline only. |
 | `previewMaxBlocks` | `8000` | Surface-block budget; the rest is not drawn and the preview reports the truncation. |
 | `previewPivot` | `"inplace"` | `inplace` = the box stays on the anchor and only its contents turn; `anchor` = rotate around the clicked cell (the box swings into the next quadrant). |
-| `previewCountdown` | `"auto"` | Preview countdown on a boss bar (`always` / `off` to change it); without HologramLib it falls back to the action bar. |
+| `previewCountdown` | `"always"` | Preview countdown on a boss bar (`always` / `never` / `op`); HUD mode controlled by `previewCountdownHud`. |
+| `defaultSaveFormat` | `"sgpk"` | Default format for `/ca save` (`sgpk` single-file StructGenPack or `mcstructure`); internal snapshots use `sgpk`, both formats load seamlessly. |
+| `default.pasteWithoutPreview` | `false` | When `false`, `call:wand_paste` requires an active preview first to prevent accidental pastes. |
 | `previewBlockYCorrection` | `0.4149` | Vertical alignment of the preview blocks, in blocks (calibrated). |
 | `areaTextTipInterval` | `1000` | Selection HUD refresh, ms (250-10000). |
 | `maxPlaceBlocks` | `40000` | Refuse a single restore larger than this instead of freezing. |
