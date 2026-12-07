@@ -5,13 +5,13 @@
 .gitignore[FC5T]: F:忽略 node_modules、dist 产物、CALL-CLI 的 bin/obj、本地草稿日志与 .dsh/ 本地配置，注明 types/lse 是刻意入库 | R:code:package.json | A:- | S:types/lse 必须入库；.dsh/ 含本机绝对路径不得提交
 .prettierrc[FC3T]: F:Prettier 格式约定：双引号、分号、4 空格缩进、80 列 | R:- | A:- | S:只有格式约定无强制 lint；改 tabWidth 会波及全仓 TS 缩进，应单独提交
 AGENTS.md[SC9S]: F:工作区指令：项目规范（文档优先、排错协议、平台事实、库红线含"资源包禁带 texts/"、发版门禁、日志约定）加 AOCI 区块 | R:code:docs/dev/pitfalls.md,code:docs/dev/release.md | A:顶部 §0–§6 与 aoci:begin…aoci:end | S:内置包带 texts/languages.json 会让客户端语言整表失效（P0）
-CHANGELOG.md[SC8L]: F:版本史：按版本记录功能与修复，顶部 4.2.0 包含 SGPK 稀疏流式直写、3D 贪心 /fill 合批、TargetHint、placeTickBudgetMs 与默认开启忽略空气粘贴 | R:code:README.md | A:顶部 4.2.0/4.1.0/4.0.4 段落与历史 | S:顶部段落版本必须等于 package.json，否则 check:version 失败
+CHANGELOG.md[SC8L]: F:版本史：按版本记录功能与修复，顶部 4.2.1 包含有状态方块 3D 贪心 /fill、64×64×64 宏块跨 Chunk 合并、mc.setBlock(nbt) 直写与按需 TargetHint | R:code:README.md | A:顶部 4.2.1/4.2.0/4.1.0 段落与历史 | S:顶部段落版本必须等于 package.json，否则 check:version 失败
 LICENSE[SC5L]: F:GPL-3.0 全文；项目以 GPL-3.0-or-later 分发并声明对 superx101/CALL 的派生关系 | R:code:README.md | A:- | S:派生自 GPL-3.0 上游，发布二进制必须同时提供对应源码，不得改为闭源许可
-README.md[RS9M]: F:仓库门面：功能简介、环境要求（HologramLib 必需前置）、4.2.0 指令/工具/配置摘要（placeTickBudgetMs、skipAirOnPaste）与致谢 | R:code:docs/user/install.md | A:Requirements/Commands/Tool items/Configuration/Credits 各节 | S:环境要求表须注明 HologramLib 为必需前置并保留链接；开源格式版权致谢须保留
+README.md[RS9M]: F:仓库门面：功能简介、环境要求（HologramLib 必需前置）、4.2.1 指令/工具/配置摘要（placeTickBudgetMs、skipAirOnPaste）与致谢 | R:code:docs/user/install.md | A:Requirements/Commands/Tool items/Configuration/Credits 各节 | S:环境要求表须注明 HologramLib 为必需前置并保留链接；开源格式版权致谢须保留
 build.json[FC5T]: F:部署目标配置：bdsDir=D:/MCserver/SER-DEV 与 pluginDir=CALL，供 npm run deploy 与 test:live 使用 | R:code:scripts/build.mjs | A:bdsDir、pluginDir | S:bdsDir 为空即禁用部署；deploy 会保留 plugins/<pluginDir> 下 config/ 与 data/，改 pluginDir 等同换服
 package-lock.json[FV3L]: F:npm 依赖锁定树（lockfileVersion 2），固定 acorn、escodegen、estraverse 等运行时依赖的精确版本 | R:code:package.json | A:packages 与 dependencies 节点 | S:顶层 version 仍是 2.0.0 与 package.json 不一致，不能据此判断发行版本
-package.json[PS9T]: F:插件包元数据与脚本入口（构建/部署/闸门/单测），当前 4.2.0 | R:code:tooth.json,code:CHANGELOG.md | A:version、scripts、devDependencies | S:版本号必须与 tooth.json、CHANGELOG 一致
-tooth.json[PS9T]: F:LeviLamina lip 清单：版本 4.2.0、发布包下载 URL、平台基线与依赖 | R:code:package.json | A:version、dependencies、assets | S:版本与资产 URL 必须与 package.json、CHANGELOG 一致
+package.json[PS9T]: F:插件包元数据与脚本入口（构建/部署/闸门/单测），当前 4.2.1 | R:code:tooth.json,code:CHANGELOG.md | A:version、scripts、devDependencies | S:版本号必须与 tooth.json、CHANGELOG 一致
+tooth.json[PS9T]: F:LeviLamina lip 清单：版本 4.2.1、发布包下载 URL、平台基线与依赖 | R:code:package.json | A:version、dependencies、assets | S:版本与资产 URL 必须与 package.json、CHANGELOG 一致
 tooth_template.json[OV5T]: F:lip 包清单模板，version 处为 {{VERSION}} 占位，由构建脚本替换 | R:code:scripts/build.mjs | A:{{VERSION}} 占位 | S:占位符拼错会让发行清单里出现字面量版本号
 tsconfig.build.json[FV7T]: F:出包编译配置：在基础配置上开启 emit，输出 dist/call，去注释且无 sourcemap | R:code:tsconfig.json | A:outDir 与 removeComments | S:应与 tsconfig.json 只差 emit 相关项，否则 CI 与本地类型口径不一致
 tsconfig.json[FV8T]: F:基础 TS 配置：ES2020、CommonJS、Node 解析，供编辑器与 typecheck 使用且不产包 | R:code:tsconfig.build.json | A:compilerOptions 与 types/lse 引用 | S:只做类型检查，出包由 tsconfig.build.json 决定，改这里不改产物
@@ -139,7 +139,7 @@ StructureNBT.ts[PD6T]: F:.mcstructure 的 NbtCompound 构造器：format_version
 StructureOrder.ts[PD8T]: F:Bedrock 结构文件线性索引与坐标互转（ZYX 序，Z 变化最快） | R:code:core/src/io/StructureNBT.ts | A:cellIndex/cellCoords | S:索引公式是文件格式规范而非约定；用 Y 最快会把每个结构转置
 Utils.ts[RD6T]: F:结构转换助手 CALL-CLI.exe 的绝对路径导出 | R:code:assets/bin/CALL-CLI.exe,code:core/src/common/Config.ts | A:CLI_EXE_PATH | S:BIN_PATH 自 3.0 起已是绝对路径，别再拼 process.cwd()，否则换工作目录即失踪
 ZipStore.ts[PD7S]: F:仅 STORE 的极简 ZIP 写出器与目录收集，用来生成可直接双击的 .mcaddon/.mcpack | R:code:core/src/common/Paths.ts | A:createStoreZip、collectEntries | S:不压缩也不分卷，条目顺序即写入顺序；CRC32 必须与实际字节一致
-SgpkCodec.ts[PD9L]: F:纯 TS 实现 SGPK v1.1 编解码（MIT）：全空气区块位图剔除、fast/balanced/compact 编码档位、openSgpkStreaming 按 Pack 懒解压流式读与 uniform 零展开 | R:code:core/src/io/NbtCodec.ts,code:core/src/io/StructureOrder.ts | A:isSgpk、encodeSgpk、openSgpk、openSgpkStreaming、readSgpkSummary、sgpkItemToLayoutEntry | S:零第三方依赖（仅 node:zlib）；0 号调色板固定为空气；头字段 headerSize/flags 均为 u32
+SgpkCodec.ts[PD9L]: F:纯 TS 实现 SGPK v1.1 编解码（MIT）：全空气区块位图剔除、fast/balanced/compact 编码档位、openSgpkStreaming 按 Pack 懒解压流式读与 decodeChunk 暴露 | R:code:core/src/io/NbtCodec.ts,code:core/src/io/StructureOrder.ts | A:isSgpk、encodeSgpk、openSgpk、openSgpkStreaming、readSgpkSummary、sgpkItemToLayoutEntry | S:零第三方依赖（仅 node:zlib）；0 号调色板固定为空气；头字段 headerSize/flags 均为 u32
 
 ===E:/code/LL3/Plugins/CALL/core/src/lib/three-math/===
 Box2.ts[LG3S]: F:three.js Box2 的 TS 拷贝：二维 AABB 的 min/max、并集与相交判定 | R:code:core/src/lib/three-math/Vector2.ts | A:min/max、union/intersect | S:属于 vendored 上游 three.js 拷贝，升级须整组替换；局部手改会在下次同步时丢失
@@ -186,7 +186,7 @@ PreviewPlan.ts[DU8M]: F:纯规划：格子到世界坐标的映射与差量，�
 PreviewScene.ts[AU9L]: F:预览场景：支持剪贴板与外部结构双源（sourceKey 隔离）、三模式构建、单文件 .sgpk 分窗与公共结构别名寻址、靠近可穿与防残留清理 | R:code:core/src/holo/NearBlocks.ts,code:core/src/io/SgpkCodec.ts,code:core/src/structure/StructureStore.ts | A:gatherInfo、readAll、build、canMove、move、pump | S:canMove 须校验 sourceKey 一致防止跨源误平移；gatherInfo 须经 StructureStore.sliceSidOf 解析公共结构切片
 Rotate.ts[KD8M]: F:旋转与镜像数学：偏移变换、枢轴平移与旋转后的目标脚印 | R:code:core/src/structure/Clipboard.ts | A:rotateOffset、rotatedUnion | S:锚点固定在目标盒最小角，旋转只转盒内图案，不翻到反侧
 StructureOperation.ts[CG8L]: F:结构操作编排：save/load/loadTransformed/paste/pasteTransformed/undo，按 skipAirOnPaste 默认开启传 writeAir（仅显式 false 才覆盖空气；撤销/重做恒覆盖） | R:code:core/src/structure/StructureService.ts,code:core/src/common/Dimension.ts | A:save、resolveStructure、load、loadTransformed、pasteTransformed、undo | S:loadTransformed 必须把 pivot 透传给 rotatedUnion/rotatedTargetAreas/StructureService.load；skipAirOnPaste 不影响撤销重做
-StructurePlacement.ts[IR9L]: F:分级高速放置引擎：placeSgpkStreamAsync 按 Pack/Chunk 流式直写、按 64×64 分片校验 maxRestoreBlocks、按需加载区块回调、3D 贪心 /fill 合批与动态时间片让出 | R:code:core/src/io/SgpkCodec.ts,code:core/src/structure/FastFillPlan.ts,code:core/src/holo/ExtraBlock.ts | A:placeLayoutAsync、placeSgpkStreamAsync、placeBytesAsync、placeNbtAsync | S:切换按需租约前须先刷写 pendingEntities；无 TargetHint 且开启防掉落时禁用 /fill 回退安全清箱
+StructurePlacement.ts[IR9L]: F:分级高速放置引擎：64×64×64 宏块跨 Chunk 合并与 Pack LRU、有状态/无状态 3D 贪心 /fill（含维度 /execute 与失败熔断）、按需 probeTargetHint 与 mc.setBlock(nbt) 直写 | R:code:core/src/io/SgpkCodec.ts,code:core/src/structure/FastFillPlan.ts,code:core/src/holo/ExtraBlock.ts | A:placeLayoutAsync、placeSgpkStreamAsync、placeBytesAsync、placeNbtAsync | S:非主世界 /fill 须包 /execute in；/fill 被拒时按调色板项熔断并清零 covered 无损回退逐格
 StructureService.ts[CS9L]: F:结构主流程：copy/undo/redo 走 fast 单文件 sgpk 并缓存 undo TargetHint；单结构 SGPK 统一流式直写（超 4 未加载分片用滚动单租约），paste 感知失败分片并抛错 | R:code:core/src/structure/NBTService.ts,code:core/src/structure/FastFillPlan.ts,code:core/src/io/SgpkCodec.ts | A:traversal、save、otherSave、load、paste、pop、takeTargetHint | S:单次 takeTargetHint 有效期 30s 且同维度消费一次；pop 撤销/重做固定 writeAir=true
 StructureStore.ts[CS9L]: F:结构仓库布局：支持 .sgpk 与 .mcstructure 的目录规范、id→文件夹/切片/格式内存索引、hasAnyStructure 防误删、scanFileEntries 与公开目录双格式扫描 | R:code:structure/NBTService.ts | A:prepare、register、formatOf、dirOf、slicesOf、scanFileEntries、groupSlices、pruneEmptyFolders、scanPublic | S:hasAnyStructure 必须同时识别 .sgpk 与 .mcstructure，否则空目录清理会误删 .sgpk 文件夹；.sgpk 保持完整文件名不拆 _x_z
 SurfaceExtract.ts[AU8L]: F:表面抽取：从切片取得预览方块，导出描述符与非引号状态串 SNBT | R:code:structure/StateRemap.ts | A:extractSurface、descriptorOf、blockSnbtOf | S:状态键白名单必须允许 ':'（箱子是 minecraft:cardinal_direction），否则该格退回批量通道、朝向永远默认
@@ -196,7 +196,7 @@ CleanupGate.ts[KD8T]: F:取消清理的两个纯判定：库队列未排空是�
 ContainerClear.ts[PD7T]: F:覆盖容器前用容器 API 逐格清空并计数，避免替换方块时物品掉一地 | R:code:structure/StructurePlacement.ts | A:emptyContainerAt、clearContainerForWrite、containerClearedCount | S:必须走 getContainer().removeItem()，用 NBT 把容器写空本身就会触发掉落
 NearWindow.ts[PD7T]: F:可穿窗口选择：按半径取最近格子、按数量与字节预算截断，默认排除方块实体格与带状态的描述符 | R:code:structure/PreviewScene.ts | A:selectNearCells、NearCandidate、NearWindowOptions | S:状态方块只在 allowStates 时才允许（批量重发会打乱朝向）；方块实体格永远排除
 PreviewSource.ts[DU6T]: F:预览源纯函数模块：区分 clipboard 与 saved 预览源、生成缓存键 sourceKey、解析旋转/镜像参数与线框标题 | R:code:core/src/structure/PreviewOperation.ts,code:core/src/structure/Rotate.ts | A:PreviewSource、sourceKeyOf、complexOfSource、resolveNextSource、sourceTitleOf | S:保持零 LSE 依赖以支持离线单测；resolveNextSource 在未显式换源时须保留活跃的 saved 源
-FastFillPlan.ts[KP9L]: F:零 LSE 依赖的极速放置算法核心：3D 贪心矩形合批（上限 32768 格）、TargetHint 目标世界空气/容器索引、区块级旋转镜像仿射映射与方块实体载体分类 | R:code:core/src/io/NbtCodec.ts,code:core/src/io/StructureOrder.ts | A:mergeGreedyBoxes、buildTargetHint、transformBoxXZ、transformXZ、decideTickBudgetMs、isBlockEntityCarrier | S:严禁引入 LSE 运行时 API 以便离线单测；TargetHint 按 16^3 子区块位图实现 O(1) 全空气跳过
+FastFillPlan.ts[KP9L]: F:零 LSE 依赖极速放置算法：3D 贪心合批、有状态 /fill 状态渲染与安全过滤、64×64×64 宏块分组排序（消 tickingarea 抖动）与 TargetHint 索引 | R:code:core/src/io/NbtCodec.ts,code:core/src/io/StructureOrder.ts | A:mergeGreedyBoxes、formatFillStates、isFillUnsafeBlock、planMacroTiles、buildTargetHint、decideTickBudgetMs | S:严禁引入 LSE 运行时 API；Byte 状态仅 0/1 转 bool，异常类型返回 null 保守回退逐格
 
 ===E:/code/LL3/Plugins/CALL/core/src/temp/===
 Common.ts[CG3T]: F:通用小枚举：比较结果 Compare 与文件打开模式 FileMode | R:- | A:Compare | S:取值直接映射比较与 IO 语义（-1/0/1），不要重排枚值
@@ -256,7 +256,7 @@ TranslatorTest.ts[TQ4T]: F:语言表单测：校验各语言里 test.* 键的取
 ===E:/code/LL3/Plugins/CALL/docs/===
 ARCHITECTURE.md[SG8S]: F:架构笔记：三条让整功能失效的平台 API 差异与实测规则（禁 setStructure、字节序、颜色范围等） | R:code:CHANGELOG.md,code:docs/dev/architecture.md | A:RULES 与各节编号 | S:每条都标了实测平台版本，升级 LL 或 LSE 后必须重新验证否则结论过期
 MIGRATION-2.0.md[SG7T]: F:1.6.1 到 2.0.0 迁移步骤：目录名必须为 CALL、userdata 保留、配置与结构数据沿用 | R:code:CHANGELOG.md | A:What you must do | S:装成 plugins/call 会被 LL3 拒载，文中目录名的大小写是硬要求
-_coverpage.md[DG6T]: F:文档站封面：标题、简介、当前版本（4.2.0）与许可证 | R:code:docs/user/introduction.md | A:封面文案与版本号 | S:发版时必须同步版本号
+_coverpage.md[DG6T]: F:文档站封面：标题、简介、当前版本（4.2.1）与许可证 | R:code:docs/user/introduction.md | A:封面文案与版本号 | S:发版时必须同步版本号
 _navbar.md[DG5L]: F:文档站导航栏：说明/关于两组入口（问题反馈标注 QQ 群 / Issues） | R:code:docs/_sidebar.md | A:链接列表 | S:页面改名/删除后必须同步，否则 check:docs 报死链
 _sidebar.md[DG4T]: F:文档站侧栏：用户手册/开发者手册（含含水层原生桥接）/其他三组目录 | R:code:docs/_navbar.md | A:目录树 | S:新增页面必须登记，否则文档站不可达
 index.html[SV5T]: F:文档站外壳：本地化 docsify 资源与初始化配置，不依赖 CDN | R:code:docs/_sidebar.md | A:docsify 初始化配置 | S:必须保持全本地化，改回 CDN 会让国内访问白屏
@@ -272,14 +272,14 @@ extra-block-bridge.md[SG6T]: F:含水层写入桥接开发规范：定义 CALL �
 ===E:/code/LL3/Plugins/CALL/docs/other/===
 debug.md[DG7L]: F:问题反馈指引：反馈渠道（QQ 群 / Issues）、需要的版本/环境/日志信息与"掉线"分类判断 | R:code:docs/user/known-limitations.md | A:反馈渠道表与信息清单 | S:QQ 群链接与 Issues 必须同时给出
 plugins.md[SG3T]: F:第三方形状包收录页（当前仅占位说明） | R:code:docs/dev/plugin.md | A:- | S:内容为空是刻意的，新增包需在此登记下载链接
-question.md[DG3S]: F:常见问题：工具、导入导出及 4.2.0/4.1.0 常见问题（忽略空气粘贴、placeTickBudgetMs、超大 SGPK 流式落块与 HologramLib 前置） | R:code:docs/user/tools.md,code:docs/user/known-limitations.md | A:使用操作类、后台管理类与 4.2.0/4.1.0 常见问题 | S:答案必须与 known-limitations 口径一致
-update.md[DG8T]: F:更新日志页：手动更新步骤（保留 config/ 与 data/）与版本速览表（含 4.2.0 / 4.1.0 / 4.0.4） | R:code:CHANGELOG.md | A:如何更新与版本速览表 | S:版本表要随发版追加
+question.md[DG3S]: F:常见问题：工具、导入导出及 4.2.x/4.1.0 常见问题（忽略空气粘贴、placeTickBudgetMs、宏块跨区块有状态 /fill 与 HologramLib 前置） | R:code:docs/user/tools.md,code:docs/user/known-limitations.md | A:使用操作类、后台管理类与 4.2.x/4.1.0 常见问题 | S:答案必须与 known-limitations 口径一致
+update.md[DG8T]: F:更新日志页：手动更新步骤（保留 config/ 与 data/）与版本速览表（含 4.2.1 / 4.2.0 / 4.1.0） | R:code:CHANGELOG.md | A:如何更新与版本速览表 | S:版本表要随发版追加
 
 ===E:/code/LL3/Plugins/CALL/docs/user/===
 config.md[DG9S]: F:配置参考：真实路径（config/configs.jsonc）、每键说明（含 maxRestoreBlocks 按 64×64 分片口径、placeTickBudgetMs、skipAirOnPaste 默认 true） | R:code:assets/configs.default.jsonc | A:配置文件路径、基础/结构/预览/新玩家默认设置各表 | S:新增键必须同时进 check.jsonc 与模板，并让 check:docs 通过
 format.md[SG6T]: F:文档格式约定：指令参数记法 param:type 与参数类型表 | R:code:docs/user/function/area.md | A:参数类型表 | S:全站命令示例按此记法书写，另立一套会让示例与实现脱节
 install.md[DG5S]: F:安装说明：环境要求（HologramLib 必需前置）、4.1.0 启动日志示例（含 SGPK 版本与 configs.jsonc）、升级保留 config/data 与卸载 | R:code:docs/user/introduction.md,code:README.md | A:环境要求/前置库/安装步骤/验证/升级 | S:前置库章节必须给出对应平台线的发布包名、GitHub 链接与 lip 命令
-introduction.md[DG1T]: F:插件介绍（4.2.0）：环境要求表（HologramLib 必需前置）、SGPK 稀疏流式落块/贪心 /fill/忽略空气粘贴能力概览 | R:code:README.md | A:运行环境与功能列表 | S:前置库 HologramLib 必列；版本号随发版更新
+introduction.md[DG1T]: F:插件介绍（4.2.1）：环境要求表（HologramLib 必需前置）、SGPK 64×64×64 宏块合批与有状态贪心 /fill/忽略空气粘贴能力概览 | R:code:README.md | A:运行环境与功能列表 | S:前置库 HologramLib 必列；版本号随发版更新
 migrate.md[DG2S]: F:升级指南：目录布局迁移、配置键变更与已知限制（含水方块变干，方块实体内容会保存） | R:code:docs/user/config.md | A:1.x/2.0→3.x→4.0.0 步骤 | S:autoUpdate 等已删键要在文中说明
 tools.md[DG8M]: F:工具物品说明：六大工具、粘贴防误触、已保存/公共结构预览（/ca preview load）、.sgpk 目录结构与必需前置 HologramLib | R:code:docs/user/config.md,code:docs/user/known-limitations.md | A:工具表、粘贴防误触、已保存结构预览、结构存放与依赖说明 | S:靠近可穿覆盖带状态/方块实体格子；确认粘贴入口为粘贴魔杖；HologramLib 为必需前置
 known-limitations.md[SG9T]: F:已知限制总表：画/展示框、方块实体（完整保留）、含水方块（SGPK 已无损存储，写回依赖可选 C++ 桥接）、规模上限与区块加载 | R:code:docs/dev/extra-block-bridge.md,code:docs/user/tools.md | A:各限制分节 | S:与实测一致；容器与含水层采集均已由 live 用例钉住
