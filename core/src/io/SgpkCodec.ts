@@ -1710,6 +1710,12 @@ export function sliceLayout(
     const rd = Math.min(d, sz - z0);
     const indices = new Array<number>(rw * sy * rd);
     let blockEntities: Map<number, NbtTag> | undefined;
+    let liquidMap: Map<number, number> | undefined;
+    if (layout.liquids != null && layout.liquids.length > 0) {
+        liquidMap = new Map<number, number>();
+        for (const liq of layout.liquids) liquidMap.set(liq.cell, liq.paletteIndex);
+    }
+    let liquids: Array<{ cell: number; paletteIndex: number }> | undefined;
 
     for (let x = 0; x < rw; x++) {
         for (let y = 0; y < sy; y++) {
@@ -1724,6 +1730,13 @@ export function sliceLayout(
                         blockEntities.set(dst, be);
                     }
                 }
+                if (liquidMap != null) {
+                    const lp = liquidMap.get(src);
+                    if (lp != null) {
+                        if (liquids == null) liquids = [];
+                        liquids.push({ cell: dst, paletteIndex: lp });
+                    }
+                }
             }
         }
     }
@@ -1733,5 +1746,6 @@ export function sliceLayout(
         indices,
         palette: layout.palette,
         blockEntities,
+        liquids,
     };
 }

@@ -176,11 +176,11 @@ export default class BasicTranslOperation {
                 throw new Error(Tr._(player.langCode, "dynamic.BasicTranslOperation.stack.min", `${bottom}`, `${Constant.SPACE.MIN_HIGHT}-${Constant.SPACE.MIN_HIGHT}`));
             }
         }
-        let st = new Structure(area);
+        let st = new Structure(area, undefined, false, "sgpk");
         let p1 = Pos3.fromPos3(area.start).add(nx < 0 ? nx * lens[0] : 0, ny < 0 ? ny * lens[1] : 0, nz < 0 ? nz * lens[2] : 0);
         let p2 = Pos3.fromPos3(area.end).add(nx > 0 ? nx * lens[0] : 0, ny > 0 ? ny * lens[1] : 0, nz > 0 ? nz * lens[2] : 0);
         let allst = new Structure(new Area3(p1, p2));
-        //save st
+        //save st (single-file SGPK)
         StructureService.save(caPlayer, st, 0, 1, (stSid: string, data: any) => {
             //undoSave
             StructureService.undoSave(caPlayer, [allst], (complex: any) => {

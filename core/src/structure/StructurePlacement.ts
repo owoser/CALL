@@ -94,6 +94,7 @@ export function coveredArea(pos: Pos3, size: Vec3Tuple): Area3 {
 }
 
 import { StructureLayout, NbtTypedValue, parseStructureLayout, snbtOf, toLseTag, transformLayout, TransformOptions } from "../io/NbtCodec";
+import ExtraBlock, { statesSnbtOf } from "../holo/ExtraBlock";
 import { describeError, logFailure } from "../util/Safe";
 import { clearContainerForWrite } from "./ContainerClear";
 
@@ -360,6 +361,18 @@ export async function placeLayoutAsync(
     const baseY = Math.floor(pos.y);
     const baseZ = Math.floor(pos.z);
     const writeAir = options.writeAir === true;
+    const hasExtraBridge = ExtraBlock.available();
+    const liquidMap = new Map<number, number>();
+    const liquidSnbtCache = new Map<number, { name: string; snbt: string }>();
+    if (layout.liquids != null && layout.liquids.length > 0) {
+        if (hasExtraBridge) {
+            for (const liq of layout.liquids) {
+                liquidMap.set(liq.cell, liq.paletteIndex);
+            }
+        } else {
+            ExtraBlock.noteSkipped(layout.liquids.length);
+        }
+    }
     let written = 0;
     let skipped = 0;
     let sinceYield = 0;
@@ -458,6 +471,22 @@ export async function placeLayoutAsync(
                     } catch {
                         // the game rejected this block (e.g. an invalid state)
                     }
+                    if (hasExtraBridge && writeAir && !liquidMap.has(i)) {
+                        ExtraBlock.clear(targetX, targetY, targetZ, pos.dimid);
+                    }
+                }
+                if (hasExtraBridge && liquidMap.has(i)) {
+                    const lp = liquidMap.get(i)!;
+                    let info = liquidSnbtCache.get(lp);
+                    if (info === undefined) {
+                        const le = layout.palette[lp];
+                        info = {
+                            name: le?.name || "minecraft:water",
+                            snbt: statesSnbtOf(le?.states),
+                        };
+                        liquidSnbtCache.set(lp, info);
+                    }
+                    ExtraBlock.set(targetX, targetY, targetZ, pos.dimid, info.name, info.snbt);
                 }
             }
         } catch {

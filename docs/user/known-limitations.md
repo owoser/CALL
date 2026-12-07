@@ -51,9 +51,10 @@
   （`silentContainerClear`，默认开）——但这只发生在"目标位置原本就有容器"的情况，
   粘贴进去的内容不受影响。
 
-### 含水方块会变干
+### 含水方块（第二层液体）
 
-结构文件里水在第二层（liquid layer），当前只写回主层，含水的台阶、栅栏等还原后是干的。
+- **数据存储已无损**：SGPK（`.sgpk`）保存、复制、撤销都会把含水方块的第二层（Section 6 `Liquid`）完整保留在文件里，不会丢数据。
+- **写回依赖可选 C++ 桥接**：由于 LSE 脚本层没有 `setExtraBlock` API，CALL 会自动探测 `HologramLib.worldSetExtraBlock`（或 `ExtraBlockBridge.setExtraBlock`）；检测到桥接时粘贴/加载/撤销都会自动还原含水并清理残留水层，未安装桥接时优雅降级为仅写入主层（干方块），等桥接就绪后已有 `.sgpk` 无需重新保存即可直接还原。
 
 ## 规模上限
 

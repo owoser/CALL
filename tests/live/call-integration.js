@@ -2394,6 +2394,120 @@ async function runSuite() {
         return "dual load ok + public SGPK ok (sgpk=" + sgSize + "B vs mcstructure=" + mcSize + "B)";
     });
 
+    // --- Full SGPK lifecycle: copy -> preview -> undoSave -> rotate paste -> undo ---
+    await checkAsync("ca.sgpkFullLifecycle", async () => {
+        const fs = require("fs");
+        const fp = fakePlayer(sim);
+        const PreviewScene = require(path.join(M.root, "core", "src", "structure", "PreviewScene.js")).default;
+        const src = spot(46);
+        const dst = spot(47);
+        fillBox(src.x, src.y, src.z, 3, 2, 2, "minecraft:air");
+        fillBox(dst.x, dst.y, dst.z, 4, 3, 4, "minecraft:dirt");
+
+        mc.setBlock(src.x, src.y, src.z, DIM, "minecraft:diamond_block", 0);
+        mc.setBlock(src.x + 2, src.y, src.z + 1, DIM, "minecraft:gold_block", 0);
+        const stBefore = placePlain(src.x + 1, src.y, src.z, "minecraft:oak_stairs");
+        const dirOf = (s) => Number((/weirdo_direction"=(-?\d+)/.exec(s) || [])[1]);
+        const dir0 = dirOf(stBefore.states);
+
+        const area = new M.Area3(
+            new M.Pos3(src.x, src.y, src.z, DIM),
+            new M.Pos3(src.x + 2, src.y + 1, src.z + 1, DIM)
+        );
+        const st = new M.Structure(area);
+
+        // 1. copy must default to single-file SGPK
+        let complex = null;
+        await new Promise((resolve, reject) => {
+            M.StructureService.copy(fp, [st], false, {}, (c) => { complex = c; resolve(); });
+            setTimeout(() => reject(new Error("copy timed out")), 40000);
+        });
+        const copySid = Object.keys(complex)[0];
+        assert(complex[copySid].format === "sgpk", "copy did not default to sgpk: " + complex[copySid].format);
+        const copyPath = M.NBTService.pathOf(copySid);
+        assert(copyPath.endsWith(".sgpk") && fs.existsSync(copyPath), "copy .sgpk missing: " + copyPath);
+
+        // Persist clipboard to player data so PreviewScene.gatherInfo sees it
+        const pdata = M.StructureService.getData(fp.xuid);
+        pdata.copy = complex;
+        M.StructureService.setData(fp.xuid, pdata);
+
+        // 2. PreviewScene reads the single-file SGPK clipboard cleanly
+        const info = PreviewScene.gatherInfo(fp.xuid);
+        assert(!info.error && info.slices.length === 1, "preview gatherInfo unexpected: " + JSON.stringify(info));
+        const loaded = PreviewScene.readAll(info.slices);
+        assert(loaded.length === 1 && loaded[0].layout.size[0] === 3 && loaded[0].layout.size[2] === 2,
+            "preview readAll bad layout");
+
+        // 3. undoSave must also store SGPK
+        const dstArea = new M.Area3(
+            new M.Pos3(dst.x, dst.y, dst.z, DIM),
+            new M.Pos3(dst.x + 1, dst.y + 1, dst.z + 2, DIM)
+        );
+        let undoComplex = null;
+        await new Promise((resolve, reject) => {
+            M.StructureService.undoSave(fp, [new M.Structure(dstArea)], (uc) => { undoComplex = uc; resolve(); }, reject);
+            setTimeout(() => reject(new Error("undoSave timed out")), 40000);
+        });
+        const undoSid = Object.keys(undoComplex)[0];
+        assert(undoComplex[undoSid].format === "sgpk", "undoSave did not use sgpk");
+        assert(M.NBTService.pathOf(undoSid).endsWith(".sgpk"), "undo file is not .sgpk");
+
+        // 4. paste rotated 90 deg: 3x2x2 -> 2x2x3; (0,0)->(1,0), (2,1)->(0,2), stairs(1,0)->(1,1)
+        await new Promise((resolve, reject) => {
+            M.StructureService.paste(
+                fp, new M.Pos3(dst.x, dst.y, dst.z, DIM), { copy: complex },
+                resolve, "none", "90_degrees", "inplace"
+            ).catch(reject);
+            setTimeout(() => reject(new Error("paste timed out")), 40000);
+        });
+        assert(blockTypeAt(dst.x + 1, dst.y, dst.z) === "minecraft:diamond_block", "90deg diamond wrong");
+        assert(blockTypeAt(dst.x, dst.y, dst.z + 2) === "minecraft:gold_block", "90deg gold wrong");
+        const st90 = mc.getBlock(dst.x + 1, dst.y, dst.z + 1, DIM);
+        assert(String(st90.type) === "minecraft:oak_stairs", "90deg stairs missing");
+        const wantDir = { 0: 2, 2: 1, 1: 3, 3: 0 }[dir0];
+        assert(dirOf(statesOf(st90)) === wantDir, "90deg stairs dir mismatch");
+
+        // 5. undoPop restores the original dirt from the SGPK undo snapshot
+        await new Promise((resolve, reject) => {
+            M.StructureService.undoPop(fp, resolve);
+            setTimeout(() => reject(new Error("undoPop timed out")), 40000);
+        });
+        assert(blockTypeAt(dst.x + 1, dst.y, dst.z) === "minecraft:dirt", "undo did not restore dirt");
+        assert(blockTypeAt(dst.x, dst.y, dst.z + 2) === "minecraft:dirt", "undo did not restore far dirt");
+
+        M.StructureService.clearCopy(fp);
+        return "copy(.sgpk)->preview->undoSave(.sgpk)->rotate90 paste->undo exact";
+    });
+
+    // --- Real-world waterlogged block capture into SGPK Section 6 (Liquid) ---
+    await checkAsync("ca.sgpkLiquidCapture", async () => {
+        const fs = require("fs");
+        const fp = fakePlayer(sim);
+        const { openSgpk } = require(path.join(M.root, "core", "src", "io", "SgpkCodec.js"));
+        const ExtraBlock = require(path.join(M.root, "core", "src", "holo", "ExtraBlock.js")).default;
+        const src = spot(48);
+        fillBox(src.x, src.y - 1, src.z, 3, 3, 3, "minecraft:stone");
+        fillBox(src.x, src.y, src.z, 3, 2, 3, "minecraft:air");
+        // seagrass is intrinsically waterlogged in Bedrock: BDS puts water in extra layer 1.
+        mc.setBlock(src.x + 1, src.y, src.z + 1, DIM, "minecraft:seagrass", 0);
+
+        const area = new M.Area3(
+            new M.Pos3(src.x, src.y, src.z, DIM),
+            new M.Pos3(src.x + 2, src.y + 1, src.z + 2, DIM)
+        );
+        const st = new M.Structure(area, "calltest_liquid", false, "sgpk");
+        let savedId = null;
+        await M.StructureService.save(fp, st, 0, 1, (sid) => { savedId = sid; }, "save", "sgpk");
+        const filePath = M.NBTService.pathOf(savedId);
+        const reader = openSgpk(fs.readFileSync(filePath));
+        const liqs = reader.structures[0].liquids;
+        const hasWater = liqs.some((l) => /water/.test(reader.structures[0].palette[l.paletteId]?.name ?? ""));
+        M.StructureService.delete(fp, savedId, st);
+        assert(liqs.length > 0 && hasWater, "expected SGPK Section 6 liquid entry for seagrass, got " + JSON.stringify(liqs));
+        return "captured " + liqs.length + " liquid cell(s) in SGPK Section 6 (bridge=" + (ExtraBlock.available() ? ExtraBlock.provider() : "none") + ")";
+    });
+
 }
 
 function finish() {

@@ -2,6 +2,7 @@ import * as fs from "fs";
 import * as path from "path";
 import Paths from "../common/Paths";
 import Holo from "./Holo";
+import ExtraBlock from "./ExtraBlock";
 
 /**
  * HologramLib capability gate.
@@ -52,6 +53,8 @@ export interface HoloCaps {
     snbt: boolean;
     /** holoLseVersion() present: this is the 450-export surface (also proves the shape fix). */
     versionExports: boolean;
+    /** Optional: worldSetExtraBlock for restoring waterlogged / liquid layer 1 cells. */
+    extraBlock: boolean;
 }
 
 export interface HoloStatus {
@@ -164,6 +167,7 @@ function capsOf(): HoloCaps {
     for (const [key, names] of CAP_EXPORTS) {
         caps[key] = names.every((n) => Holo.bind(n) != null);
     }
+    caps.extraBlock = ExtraBlock.available();
     return caps;
 }
 
@@ -246,7 +250,7 @@ export function describe(): string {
     const c = s.caps;
     const tail = "状态" + mark(c.fakeStates) + " 批量" + mark(c.batch) +
         " 方块实体" + mark(c.fakeEntity) + " 粘贴同步" + mark(c.fakeEntity) +
-        " swing" + mark(c.swing);
+        " swing" + mark(c.swing) + (ExtraBlock.available() ? " 含水✓" : "");
     return head + " — " + tail + (s.reason === "" ? "" : "；" + s.reason);
 }
 
@@ -284,6 +288,9 @@ export function probe(): string[] {
         const report = Holo.call("blockBatchSelfTest", packed);
         lines.push("blockBatchSelfTest = " + (report == null ? "n/a" : String(report).slice(0, 200)));
     }
+    lines.push("ExtraBlock(含水层写回): " + (ExtraBlock.available()
+        ? ExtraBlock.provider() + " (已启用)"
+        : "未检测到 C++ 桥接（.sgpk 仍完整保存含水层，待桥接加载后自动还原）"));
     return lines;
 }
 
@@ -306,6 +313,7 @@ export function reset(): void {
     cachedExports = -1;
     warned = false;
     Holo.reload();
+    ExtraBlock.reset();
 }
 
 export default {

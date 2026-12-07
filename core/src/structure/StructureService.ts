@@ -14,7 +14,7 @@ import Tr from "../util/Translator";
 import { MsgType, online, tell } from "../util/Msg";
 import { describeError, logFailure, sleep } from "../util/Safe";
 import { acquire, isLoaded, waitLoaded } from "../game/Chunks";
-import { clipboardMin } from "./Clipboard";
+import { clipboardBox, clipboardMin } from "./Clipboard";
 import StructureStore, { StoreKind, StoredFormat, sliceFileName } from "./StructureStore";
 import { StructureLayout, parseStructureLayout, transformLayout } from "../io/NbtCodec";
 import { encodeSgpkFromLayout, mergeSliceLayouts, readSgpkSummary, sliceLayout } from "../io/SgpkCodec";
@@ -379,7 +379,8 @@ export default class StructureService {
         /** Receives the number of slices that failed (0 = complete success). */
         overCallback: (failed: number) => void,
         clipboardOrigin: { x: number; y: number; z: number } | null = null,
-        pivot: PivotMode = "inplace"
+        pivot: PivotMode = "inplace",
+        clipboardSize: { x: number; y: number; z: number } | null = null
     ): Promise<number> {
         let failedSlices = 0;
         // A slice keeps its offset inside the clipboard: subtracting the clipboard's minimum
@@ -415,10 +416,12 @@ export default class StructureService {
                 rotation: rotateDeg,
             });
             const [ow, oh, od] = transformed.size;
+            const totalW = clipboardSize != null ? clipboardSize.x : boxW;
+            const totalD = clipboardSize != null ? clipboardSize.z : boxD;
             const [dx, dz] = sliceDestMin(
-                0, 0,
+                area.start.x, area.start.z,
                 boxW, boxD,
-                boxW, boxD,
+                totalW, totalD,
                 rotateDeg, mirrorMode, pivot
             );
             const destOrigin = new Pos3(posInt.x + dx, posInt.y + area.start.y, posInt.z + dz, posInt.dimid);
@@ -943,10 +946,12 @@ export default class StructureService {
         for (let i = 0; i < structArr.length; i++) {
             const st = structArr[i];
             st.name = "system_save";
-            // save() now really waits for its traversal, so slices stay sequential
+            // Scheme A: internal snapshots (copy / undo / redo) always use single-file SGPK
+            // for smaller disk footprint, CRC32 integrity, and seamless large-structure rotation.
+            st.format = "sgpk";
             await StructureService.save(caPlayer, st, i, structArr.length, (structid: string) => {
                 complex[structid] = st;
-            }, kind);
+            }, kind, "sgpk");
         }
         overCallback(complex);
         return complex;
@@ -1162,7 +1167,9 @@ export default class StructureService {
         const keys = Object.keys(complex);
         if (keys.length === 0) throw new Error("nothing to paste");
 
-        const origin = clipboardMin(complex);
+        const box = clipboardBox(complex);
+        const origin = box != null ? box.min : clipboardMin(complex);
+        const totalSize = box != null ? box.size : null;
         for (let i = 0; i < keys.length; i++) {
             const sid = keys[i];
             await StructureService.load(
@@ -1170,7 +1177,8 @@ export default class StructureService {
                 mirror, degrees, false, true, false, 100, "",
                 () => { /* per-slice */ },
                 origin,
-                pivot
+                pivot,
+                totalSize
             );
         }
         overCallback();

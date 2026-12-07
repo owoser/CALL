@@ -110,7 +110,7 @@ Windows 服务器上形如 `F:\SER-01\plugins\CALL\userdata\config\configs.json`
 
 | 键 | 默认值 | 范围 | 说明 |
 |---|---|---|---|
-| `defaultSaveFormat` | `"sgpk"` | `sgpk` / `mcstructure` | 保存结构的默认格式：`sgpk` 为 StructGenPack 单文件格式（体积更小、加载更快、带 CRC 校验，推荐），`mcstructure` 为基岩原生格式 |
+| `defaultSaveFormat` | `"sgpk"` | `sgpk` / `mcstructure` | 手动保存结构的默认格式：`sgpk` 为 StructGenPack 单文件格式（推荐），`mcstructure` 为基岩原生格式；复制剪贴板、撤销/重做与堆叠等内部快照固定使用单文件 `sgpk`，同时兼容加载旧 `.mcstructure` |
 | `maxSaveStructure` | `30` | 0 – 200 | 每个玩家最多保存多少个结构 |
 | `maxUndoStep` | `5` | 0 – 100 | 撤销 / 重做的最大步数 |
 | `maxPlaceBlocks` | `40000` | 1000 – 200000 | **形状生成**单次最大方块数 |

@@ -25,7 +25,9 @@ import { Pos3 } from "../common/Pos3";
 import CAPlayer from "../user/CAPlayer";
 import NBTService from "./NBTService";
 import StructureService from "./StructureService";
-import { parseStructureLayout } from "../io/NbtCodec";
+import { StructureLayout, parseStructureLayout } from "../io/NbtCodec";
+import { sliceLayout } from "../io/SgpkCodec";
+import StructureStore from "./StructureStore";
 import { extractSurface, PreviewBlock, SliceInput } from "./SurfaceExtract";
 import { Degrees, MirrorMode, PivotMode } from "./Rotate";
 import { clipboardBox } from "./Clipboard";
@@ -68,6 +70,8 @@ interface SliceRef {
     z0: number;
     w: number;
     d: number;
+    /** Sub-window inside a single-file .sgpk when the structure spans multiple 64x64 chunks. */
+    sgpkWindow?: { sx: number; sz: number; w: number; d: number };
 }
 
 interface Scene extends GhostLedger {
@@ -96,6 +100,8 @@ interface Scene extends GhostLedger {
     sliceGrids: Map<string, SourceGrid>;
     sliceOrder: string[];
     pending: SliceRef[];
+    /** Per-scene decoded single-file .sgpk cache so lazy window slices never re-read disk. */
+    sgpkCache?: Map<string, StructureLayout>;
     /** clipboard-space box the window covered last time (used to keep those slices cached) */
     windowBox: { minX: number; maxX: number; minZ: number; maxZ: number } | null;
 
@@ -531,20 +537,41 @@ export const PreviewScene = {
             area.end.y -= min.y;
             area.end.z -= min.z;
 
+            const isSingleSgpk = entry?.format === "sgpk"
+                || StructureStore.formatOf(structid) === "sgpk"
+                || NBTService.formatOf(structid) === "sgpk";
             const chunks = new Structure(area).getAreas();
-            for (let ix = 0; ix < chunks.length; ix++) {
-                const row = chunks[ix];
-                for (let iz = 0; iz < row.length; iz++) {
-                    const chunk = row[iz];
-                    slices.push({
-                        sid: structid + "_" + ix + "_" + iz,
-                        key: structid + ":" + ix + "_" + iz,
-                        origin: [chunk.start.x, chunk.start.y, chunk.start.z],
-                        x0: chunk.start.x,
-                        z0: chunk.start.z,
-                        w: chunk.end.x - chunk.start.x + 1,
-                        d: chunk.end.z - chunk.start.z + 1,
-                    });
+            if (isSingleSgpk && chunks.length === 1 && chunks[0].length === 1) {
+                const chunk = chunks[0][0];
+                slices.push({
+                    sid: structid,
+                    key: structid + ":0_0",
+                    origin: [chunk.start.x, chunk.start.y, chunk.start.z],
+                    x0: chunk.start.x,
+                    z0: chunk.start.z,
+                    w: chunk.end.x - chunk.start.x + 1,
+                    d: chunk.end.z - chunk.start.z + 1,
+                });
+            } else {
+                for (let ix = 0; ix < chunks.length; ix++) {
+                    const row = chunks[ix];
+                    for (let iz = 0; iz < row.length; iz++) {
+                        const chunk = row[iz];
+                        const w = chunk.end.x - chunk.start.x + 1;
+                        const d = chunk.end.z - chunk.start.z + 1;
+                        slices.push({
+                            sid: isSingleSgpk ? structid : structid + "_" + ix + "_" + iz,
+                            key: structid + ":" + ix + "_" + iz,
+                            origin: [chunk.start.x, chunk.start.y, chunk.start.z],
+                            x0: chunk.start.x,
+                            z0: chunk.start.z,
+                            w,
+                            d,
+                            sgpkWindow: isSingleSgpk
+                                ? { sx: chunk.start.x - area.start.x, sz: chunk.start.z - area.start.z, w, d }
+                                : undefined,
+                        });
+                    }
                 }
             }
         }
@@ -552,12 +579,23 @@ export const PreviewScene = {
         return { size, slices, cells: size[0] * size[1] * size[2] };
     },
 
-    /** Parse every slice (full / window modes). */
+    /** Parse every slice (full / window modes), deduplicating single-file .sgpk reads. */
     readAll(refs: SliceRef[]): SliceInput[] {
         const out: SliceInput[] = [];
+        const decodedSgpk = new Map<string, StructureLayout>();
         for (const ref of refs) {
             try {
-                const layout = parseStructureLayout(NBTService.readBytes(ref.sid));
+                let layout: StructureLayout;
+                if (ref.sgpkWindow != null) {
+                    let full = decodedSgpk.get(ref.sid);
+                    if (full == null) {
+                        full = parseStructureLayout(NBTService.readBytes(ref.sid));
+                        decodedSgpk.set(ref.sid, full);
+                    }
+                    layout = sliceLayout(full, ref.sgpkWindow.sx, ref.sgpkWindow.sz, ref.sgpkWindow.w, ref.sgpkWindow.d);
+                } else {
+                    layout = parseStructureLayout(NBTService.readBytes(ref.sid));
+                }
                 out.push({ origin: ref.origin, layout });
             } catch (e) {
                 logger.warn("[Preview] 读取切片失败 " + ref.sid + ": " + describeError(e));
@@ -1341,9 +1379,19 @@ export const PreviewScene = {
         const scene = scenes.get(xuid);
         if (scene == null || scene.cancelled || scene.sliceGrids.has(ref.key)) return;
 
-        let layout;
+        let layout: StructureLayout;
         try {
-            layout = parseStructureLayout(NBTService.readBytes(ref.sid));
+            if (ref.sgpkWindow != null) {
+                if (scene.sgpkCache == null) scene.sgpkCache = new Map();
+                let full = scene.sgpkCache.get(ref.sid);
+                if (full == null) {
+                    full = parseStructureLayout(NBTService.readBytes(ref.sid));
+                    scene.sgpkCache.set(ref.sid, full);
+                }
+                layout = sliceLayout(full, ref.sgpkWindow.sx, ref.sgpkWindow.sz, ref.sgpkWindow.w, ref.sgpkWindow.d);
+            } else {
+                layout = parseStructureLayout(NBTService.readBytes(ref.sid));
+            }
         } catch (e) {
             logger.warn("[Preview] 懒解析切片失败 " + ref.sid + ": " + describeError(e));
             return;
