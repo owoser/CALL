@@ -7,7 +7,7 @@
 AGENTS.md[SC9S]: F:工作区指令：项目规范（文档优先、排错协议、平台事实、库红线含"资源包禁带 texts/"、发版门禁、日志约定）加 AOCI 区块 | R:code:docs/dev/pitfalls.md,code:docs/dev/release.md | A:顶部 §0–§6 与 aoci:begin…aoci:end | S:内置包带 texts/languages.json 会让客户端语言整表失效（P0）
 CHANGELOG.md[SC8L]: F:版本史：按版本记录修复与变更，4.0.4 为重启后索引回填修复 | R:code:README.md | A:顶部 4.0.4/4.0.3/4.0.2 段落与历史 | S:顶部段落版本必须等于 package.json，否则 check:version 失败
 LICENSE[SC5L]: F:GPL-3.0 全文；项目以 GPL-3.0-or-later 分发并声明对 superx101/CALL 的派生关系 | R:code:README.md | A:- | S:派生自 GPL-3.0 上游，发布二进制必须同时提供对应源码，不得改为闭源许可
-README.md[RS9L]: F:仓库门面：功能简介、环境要求表（含 HologramLib 链接）、安装/构建说明、反馈渠道与致谢（含 Cascatelle/StructGenPack MIT） | R:code:docs/user/install.md | A:Requirements/Install/Feedback/Credits 各节 | S:环境要求表须列全前置库；开源格式致谢须保留
+README.md[RS9L]: F:仓库门面：功能简介、环境要求表（含 HologramLib 链接）、安装/构建说明、反馈渠道与致谢（含 Copyright (c) 2026 Cascatelle MIT） | R:code:docs/user/install.md | A:Requirements/Install/Feedback/Credits 各节 | S:环境要求表须列全前置库；开源格式版权致谢须保留
 build.json[FC5T]: F:部署目标配置：bdsDir=D:/MCserver/SER-DEV 与 pluginDir=CALL，供 npm run deploy 与 test:live 使用 | R:code:scripts/build.mjs | A:bdsDir、pluginDir | S:bdsDir 为空即禁用部署；deploy 会保留 plugins/<pluginDir> 下 config/ 与 data/，改 pluginDir 等同换服
 package-lock.json[FV3L]: F:npm 依赖锁定树（lockfileVersion 2），固定 acorn、escodegen、estraverse 等运行时依赖的精确版本 | R:code:package.json | A:packages 与 dependencies 节点 | S:顶层 version 仍是 2.0.0 与 package.json 不一致，不能据此判断发行版本
 package.json[PS9L]: F:插件包元数据与脚本入口（构建/部署/闸门/单测），当前 4.0.4 | R:code:tooth.json,code:CHANGELOG.md | A:version、scripts、devDependencies | S:版本号必须与 tooth.json、CHANGELOG 一致
@@ -91,7 +91,7 @@ index.ts[EG8T]: F:插件入口：注册 onServerStarted，服务器启动后调�
 ===E:/code/LL3/Plugins/CALL/core/src/===
 Activity.ts[AD7T]: F:玩家生命周期编排：创建/开始/停止/销毁时恢复选区显示、清定时器、释放高亮，并按设置决定是否保留撤销与剪贴板 | R:code:core/src/user/Players.ts,code:core/src/structure/AreaDisplayerService.ts | A:onDestroy | S:onDestroy 必须回收每玩家定时器与世界高亮，否则残留逻辑会对失效句柄持续运行
 CACommand.ts[CM9L]: F:指令入口：/ca 全部子命令，/ca save 支持可选格式枚举 sgpk|mcstructure，/ca export 支持 sgpk|mcstructure，reload 调 Config.reloadAll | R:code:core/src/common/Config.ts,code:core/src/structure/StructureOperation.ts | A:command_callback、command_consoleCallback、normalisePositions | S:日志不写 [CALL] 前缀（宿主已加）；save/export 枚举须与操作层对齐
-app.ts[AU9L]: F:插件入口：初始化、事件注册、指令注册、构建戳与周期任务；切维度日志走 dbg | R:code:core/src/CACommand.ts,code:core/src/user/ToolItems.ts | A:load、unload、listen 注册 | S:日志只写模块标签；调试信息走 util/Log 的 dbg
+app.ts[AU9L]: F:插件入口：初始化、事件注册、指令注册、构建戳、启动日志输出 SGPK 线格式与 spec 版本（format: SGPK 1.1 / spec v1.2.0）与周期任务；切维度日志走 dbg | R:code:core/src/CACommand.ts,code:core/src/io/SgpkCodec.ts,code:core/src/user/ToolItems.ts | A:init、main、ListenerHandler | S:日志只写模块标签；调试信息走 util/Log 的 dbg
 
 ===E:/code/LL3/Plugins/CALL/core/src/addon/===
 AddonInstaller.ts[IE7M]: F:内置包安装：拷贝 BP/RP、合并启用世界包列表、清除旧 texts/ 并维护 PACK_VERSION | R:code:core/src/common/Paths.ts | A:install、PACK_VERSION、enablePack、copyDir | S:copyDir 只增不删，删旧文件必须显式做
@@ -139,7 +139,7 @@ StructureNBT.ts[PD6T]: F:.mcstructure 的 NbtCompound 构造器：format_version
 StructureOrder.ts[PD8T]: F:Bedrock 结构文件线性索引与坐标互转（ZYX 序，Z 变化最快） | R:code:core/src/io/StructureNBT.ts | A:cellIndex/cellCoords | S:索引公式是文件格式规范而非约定；用 Y 最快会把每个结构转置
 Utils.ts[RD6T]: F:结构转换助手 CALL-CLI.exe 的绝对路径导出 | R:code:assets/bin/CALL-CLI.exe,code:core/src/common/Config.ts | A:CLI_EXE_PATH | S:BIN_PATH 自 3.0 起已是绝对路径，别再拼 process.cwd()，否则换工作目录即失踪
 ZipStore.ts[PD7S]: F:仅 STORE 的极简 ZIP 写出器与目录收集，用来生成可直接双击的 .mcaddon/.mcpack | R:code:core/src/common/Paths.ts | A:createStoreZip、collectEntries | S:不压缩也不分卷，条目顺序即写入顺序；CRC32 必须与实际字节一致
-SgpkCodec.ts[PD9L]: F:纯 TS 实现 StructGenPack (SGPK) v1.1 编解码（MIT 授权）：7 种区块模式/整条/去重/分包/CRC32/附加层/方块实体及 StructureLayout 拼片切窗 | R:code:core/src/io/NbtCodec.ts,code:core/src/io/StructureOrder.ts | A:isSgpk、encodeSgpk、openSgpk、readSgpkSummary、mergeSliceLayouts、sliceLayout | S:零第三方依赖（仅 node:zlib）；0 号调色板固定为空气；sliceLayout 须同步映射 liquids
+SgpkCodec.ts[PD9L]: F:纯 TS 实现 StructGenPack (SGPK) v1.1 编解码（Copyright 2026 Cascatelle, MIT）：导出 SGPK_FORMAT_VERSION/SGPK_SPEC_RELEASE，7 种区块模式/整条/去重/分包/CRC32/附加层/方块实体及拼片切窗 | R:code:core/src/io/NbtCodec.ts,code:core/src/io/StructureOrder.ts | A:SGPK_FORMAT_VERSION、SGPK_SPEC_RELEASE、isSgpk、encodeSgpk、openSgpk、readSgpkSummary、mergeSliceLayouts、sliceLayout | S:零第三方依赖（仅 node:zlib）；0 号调色板固定为空气；sliceLayout 须同步映射 liquids
 
 ===E:/code/LL3/Plugins/CALL/core/src/lib/three-math/===
 Box2.ts[LG3S]: F:three.js Box2 的 TS 拷贝：二维 AABB 的 min/max、并集与相交判定 | R:code:core/src/lib/three-math/Vector2.ts | A:min/max、union/intersect | S:属于 vendored 上游 three.js 拷贝，升级须整组替换；局部手改会在下次同步时丢失

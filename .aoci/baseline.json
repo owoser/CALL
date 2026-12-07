@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-10T05:51:09Z",
-  "updated_at": "2026-12-07T05:32:22Z",
+  "updated_at": "2026-12-07T06:23:52Z",
   "files": {
     ".gitattributes": {
       "role": "index",
@@ -65,15 +65,15 @@
     },
     "README.md": {
       "role": "index",
-      "sha256": "b8a8821df66bc9a7d81a6cbab799f0d059051481fbc8f4a8ec99a06259f36ead",
-      "size": 12651,
-      "normalized_sha256": "b8a8821df66bc9a7d81a6cbab799f0d059051481fbc8f4a8ec99a06259f36ead"
+      "sha256": "00c1c2df82183889797229fa97059acc357eab244bdd9fcbe75f9daf5e123869",
+      "size": 12682,
+      "normalized_sha256": "00c1c2df82183889797229fa97059acc357eab244bdd9fcbe75f9daf5e123869"
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "59a6fc776f76b62a3426550be57b4acec2fc95c1e637a1f76cf506fcd1b3063d",
-      "size": 68914,
-      "normalized_sha256": "59a6fc776f76b62a3426550be57b4acec2fc95c1e637a1f76cf506fcd1b3063d"
+      "sha256": "836a9099b74517849d55bce53d78ba3c405e41930a9c764b39132b39e4d217b0",
+      "size": 69134,
+      "normalized_sha256": "836a9099b74517849d55bce53d78ba3c405e41930a9c764b39132b39e4d217b0"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -424,9 +424,9 @@
     },
     "core/src/app.ts": {
       "role": "index",
-      "sha256": "c8323b2f29727b612f254c11a54e3c5315f7bd0e10fd4a81ed539eb749588026",
-      "size": 27092,
-      "normalized_sha256": "c8323b2f29727b612f254c11a54e3c5315f7bd0e10fd4a81ed539eb749588026"
+      "sha256": "89452989b2da2549b593b79258b66db4e22e183d099474f696884ef906650ac9",
+      "size": 27443,
+      "normalized_sha256": "89452989b2da2549b593b79258b66db4e22e183d099474f696884ef906650ac9"
     },
     "core/src/common/Area3.ts": {
       "role": "index",
@@ -622,9 +622,9 @@
     },
     "core/src/io/SgpkCodec.ts": {
       "role": "index",
-      "sha256": "4f9729ea76522e8a28b67a1f9fd2a303142f76962af2cb13650881203dcf7824",
-      "size": 62036,
-      "normalized_sha256": "4f9729ea76522e8a28b67a1f9fd2a303142f76962af2cb13650881203dcf7824"
+      "sha256": "76e63fea7e692d2f4dcba6872c360a16a247ec851c6f6403e8e7118a8c6d177f",
+      "size": 62307,
+      "normalized_sha256": "76e63fea7e692d2f4dcba6872c360a16a247ec851c6f6403e8e7118a8c6d177f"
     },
     "core/src/io/StructureNBT.ts": {
       "role": "index",
