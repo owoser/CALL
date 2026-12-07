@@ -2,12 +2,12 @@
 
 ===E:/code/LL3/Plugins/CALL/===
 .gitattributes[FC2T]: F:强制全仓文本以 LF 检出（* text=auto eol=lf），保证 AOCI 基线字节跨平台一致 | R:- | A:- | S:改用 CRLF 检出会让 aoci 全树误判 Stale
-.gitignore[FC5T]: F:忽略 node_modules、dist 产物、CALL-CLI 的 bin/obj 与本地草稿日志，并注明 types/lse 是刻意入库 | R:code:package.json | A:- | S:types/lse 虽是 fetch-types 生成却必须入库，忽略它会同时破坏 typecheck 与类型契约
+.gitignore[FC5T]: F:忽略 node_modules、dist 产物、CALL-CLI 的 bin/obj、本地草稿日志与 .dsh/ 本地配置，注明 types/lse 是刻意入库 | R:code:package.json | A:- | S:types/lse 必须入库；.dsh/ 含本机绝对路径不得提交
 .prettierrc[FC3T]: F:Prettier 格式约定：双引号、分号、4 空格缩进、80 列 | R:- | A:- | S:只有格式约定无强制 lint；改 tabWidth 会波及全仓 TS 缩进，应单独提交
 AGENTS.md[SC9S]: F:工作区指令：项目规范（文档优先、排错协议、平台事实、库红线含"资源包禁带 texts/"、发版门禁、日志约定）加 AOCI 区块 | R:code:docs/dev/pitfalls.md,code:docs/dev/release.md | A:顶部 §0–§6 与 aoci:begin…aoci:end | S:内置包带 texts/languages.json 会让客户端语言整表失效（P0）
 CHANGELOG.md[SC8L]: F:版本史：按版本记录修复与变更，4.0.4 为重启后索引回填修复 | R:code:README.md | A:顶部 4.0.4/4.0.3/4.0.2 段落与历史 | S:顶部段落版本必须等于 package.json，否则 check:version 失败
 LICENSE[SC5L]: F:GPL-3.0 全文；项目以 GPL-3.0-or-later 分发并声明对 superx101/CALL 的派生关系 | R:code:README.md | A:- | S:派生自 GPL-3.0 上游，发布二进制必须同时提供对应源码，不得改为闭源许可
-README.md[RS9L]: F:仓库门面：功能简介、环境要求表（含 HologramLib 链接）、安装/构建说明与反馈渠道（QQ 群 + Issues） | R:code:docs/user/install.md | A:Requirements/Install/Feedback 各节 | S:环境要求表必须列全前置库；反馈渠道两处保持一致
+README.md[RS9L]: F:仓库门面：功能简介、环境要求表（含 HologramLib 链接）、安装/构建说明、反馈渠道与致谢（含 Cascatelle/StructGenPack MIT） | R:code:docs/user/install.md | A:Requirements/Install/Feedback/Credits 各节 | S:环境要求表须列全前置库；开源格式致谢须保留
 build.json[FC5T]: F:部署目标配置：bdsDir=D:/MCserver/SER-DEV 与 pluginDir=CALL，供 npm run deploy 与 test:live 使用 | R:code:scripts/build.mjs | A:bdsDir、pluginDir | S:bdsDir 为空即禁用部署；deploy 会保留 plugins/<pluginDir> 下 config/ 与 data/，改 pluginDir 等同换服
 package-lock.json[FV3L]: F:npm 依赖锁定树（lockfileVersion 2），固定 acorn、escodegen、estraverse 等运行时依赖的精确版本 | R:code:package.json | A:packages 与 dependencies 节点 | S:顶层 version 仍是 2.0.0 与 package.json 不一致，不能据此判断发行版本
 package.json[PS9L]: F:插件包元数据与脚本入口（构建/部署/闸门/单测），当前 4.0.4 | R:code:tooth.json,code:CHANGELOG.md | A:version、scripts、devDependencies | S:版本号必须与 tooth.json、CHANGELOG 一致
@@ -47,8 +47,8 @@ CALL-CLI.deps.json[FV3T]: F:.NET 9 win-x64 运行依赖清单：CALL-CLI 依赖 
 CALL-CLI.runtimeconfig.json[FV2T]: F:CALL-CLI 的 .NET 9 运行时配置（tfm net9.0，关闭二进制序列化与元数据更新） | R:code:assets/bin/CALL-CLI.deps.json | A:runtimeOptions | S:目标机必须装 .NET 9 运行时；升 TFM 需整组重新 publish 所有 bin 资产
 
 ===E:/code/LL3/Plugins/CALL/assets/===
-check.jsonc[FC5T]: F:配置校验模板：一 key 一 spec（type/enum/min/max），与模板同 version（12），供 check:config 与启动自检 | R:code:assets/configs.default.jsonc | A:configs 下 78 条 spec | S:与模板 key 集合、version 必须一致；spec 必须在 configs 内
-configs.default.jsonc[FC5T]: F:默认配置模板（version 12，约 247 行）：分组 + 单行中文注释；items 每绑定 6 行（cmds 与 describe 各一行），只绑 call:* | R:code:assets/check.jsonc,code:docs/user/config.md | A:version 与各分组键、default.items | S:行尾不能写 // 注释；改键必须 version+1 才会在启动时自动重排版
+check.jsonc[FC5T]: F:配置校验模板：一 key 一 spec（type/enum/min/max），与模板同 version（13），含 defaultSaveFormat 枚举，供 check:config 与启动自检 | R:code:assets/configs.default.jsonc | A:configs 下 79 条 spec | S:与模板 key 集合、version 必须一致；spec 必须在 configs 内
+configs.default.jsonc[FC5T]: F:默认配置模板（version 13）：分组 + 单行中文注释，新增 defaultSaveFormat（默认 sgpk）；items 每绑定 6 行，只绑 call:* | R:code:assets/check.jsonc,code:docs/user/config.md | A:version 与各分组键、defaultSaveFormat、default.items | S:行尾不能写 // 注释；改键必须 version+1 才会在启动时自动重排版
 help.json[FC5T]: F:游戏内帮助目录的三级键位映射（help.cN 分类→条目→翻译键），只放引用不放正文 | R:code:assets/lang/zh_CN.lang | A:help.c0…help.c3 | S:值必须是 lang 中存在的 help.*.tN 键；改文案只动语言文件，不必动本文件
 icons.json[FC5T]: F:原版物品图标名白名单（apple、bed_*、chest_boat 等），供菜单与图形界面挑选图标 | R:code:assets/item_texture.json | A:顶层数组 | S:名称须与客户端贴图名一致；此处只是名字清单，缺项会让对应图标显示为空
 item_texture.json[FC5T]: F:原版物品名→textures/items/* 贴图路径映射，供建造菜单显示物品图标 | R:code:assets/icons.json | A:顶层键值 | S:值不带 .png 且指向原版贴图；补图标需同时登记 icons.json
@@ -56,10 +56,10 @@ permission.default.json[FC3T]: F:权限默认模板，内容为空数组，表�
 userlist.default.json[FC3T]: F:userlist.json 的默认模板（空 list），首启复制到 config/ 供 customize 权限判定 | R:code:assets/permission.default.json | A:list | S:运行时文件在 config/ 下；改模板只影响新装，老服已有 userlist 不会被覆盖
 
 ===E:/code/LL3/Plugins/CALL/assets/lang/===
-en_US.lang[SL7L]: F:英文语言表：物品、方块、界面、命令与帮助文本全量条目（750 行） | R:code:assets/lang/zh_CN.lang | A:item.* / block.* / help.* 前缀键 | S:四套语言键集须对齐，缺键直接回退为原始键名而不是英文
-ru_RU.lang[SL6L]: F:俄文语言表（747 行），键集与中文表一一对应 | R:code:assets/lang/zh_CN.lang | A:item.* / block.* / help.* | S:行数比中文表少 2 行，新增键时四套都要补，否则该语言下显示键名
-zh_CN.lang[SL8L]: F:人工校对的中文语言表（749 行），物品名、命令回显与帮助正文的主口径 | R:code:assets/lang/en_US.lang | A:item.* / help.* / config.* | S:是其余语言的对照基准；新增键先落这里再补其它三套
-zh_TW.lang[SL6L]: F:繁体中文语言表（747 行），与简体表键集对应但用词按台服用语 | R:code:assets/lang/zh_CN.lang | A:item.* / block.* / help.* | S:术语不等于简体直转（如「設定」），批量替换成简体用词会失去本地化意义
+en_US.lang[SL7L]: F:英文语言表：物品、方块、界面、命令、保存格式选项与优缺点说明及帮助文本 | R:code:assets/lang/zh_CN.lang | A:item.* / dynamic.SaveForm.* / help.* | S:四套语言键集须对齐，缺键直接回退为原始键名
+ru_RU.lang[SL6L]: F:俄文语言表：键集与中文表对齐，含保存格式选项与优缺点说明 | R:code:assets/lang/zh_CN.lang | A:item.* / dynamic.SaveForm.* / help.* | S:新增键时四套都要补，否则该语言下显示原始键名
+zh_CN.lang[SL8L]: F:简体中文语言表主口径：物品名、命令回显、保存表单格式选项与优缺点说明、结构详情格式显示 | R:code:assets/lang/en_US.lang | A:item.* / dynamic.SaveForm.* / dynamic.StructureForm.* | S:是其余语言的对照基准；新增键先落这里再补其它三套
+zh_TW.lang[SL6L]: F:繁体中文语言表：与简体表键集对齐，含保存格式选项与优缺点说明 | R:code:assets/lang/zh_CN.lang | A:item.* / dynamic.SaveForm.* / help.* | S:用词按台服用语，新增键四套须同步
 
 ===E:/code/LL3/Plugins/CALL/cli/===
 CALL-CLI.sln[XV4T]: F:CALL-CLI 的 VS 解决方案：单项目 net9.0，Debug/Release Any CPU | R:code:cli/CALL-CLI/CALL-CLI.csproj | A:Project(...) = "CALL-CLI" | S:仅服务 IDE，构建与发版走 csproj 和 dotnet publish；移动项目文件要同步此路径
@@ -90,7 +90,7 @@ index.ts[EG8T]: F:插件入口：注册 onServerStarted，服务器启动后调�
 
 ===E:/code/LL3/Plugins/CALL/core/src/===
 Activity.ts[AD7T]: F:玩家生命周期编排：创建/开始/停止/销毁时恢复选区显示、清定时器、释放高亮，并按设置决定是否保留撤销与剪贴板 | R:code:core/src/user/Players.ts,code:core/src/structure/AreaDisplayerService.ts | A:onDestroy | S:onDestroy 必须回收每玩家定时器与世界高亮，否则残留逻辑会对失效句柄持续运行
-CACommand.ts[CM9L]: F:指令入口：/ca 全部子命令，reload 调 Config.reloadAll 并回报靠近可穿参数 | R:code:core/src/common/Config.ts,code:core/src/user/ToolItems.ts | A:command_callback、command_consoleCallback、normalisePositions | S:日志不写 [CALL] 前缀（宿主已加）；reload 不能只改内存
+CACommand.ts[CM9L]: F:指令入口：/ca 全部子命令，/ca save 支持可选格式枚举 sgpk|mcstructure，/ca export 支持 sgpk|mcstructure，reload 调 Config.reloadAll | R:code:core/src/common/Config.ts,code:core/src/structure/StructureOperation.ts | A:command_callback、command_consoleCallback、normalisePositions | S:日志不写 [CALL] 前缀（宿主已加）；save/export 枚举须与操作层对齐
 app.ts[AU9L]: F:插件入口：初始化、事件注册、指令注册、构建戳与周期任务；切维度日志走 dbg | R:code:core/src/CACommand.ts,code:core/src/user/ToolItems.ts | A:load、unload、listen 注册 | S:日志只写模块标签；调试信息走 util/Log 的 dbg
 
 ===E:/code/LL3/Plugins/CALL/core/src/addon/===
@@ -106,7 +106,7 @@ Layout.ts[RC6M]: F:旧布局一次性迁移：userdata/** 与旧 config/*.json �
 Paths.ts[CM8L]: F:路径常量：插件根、配置、资源、数据、导入导出与服务器 mods 目录 | R:code:core/src/common/Config.ts | A:ROOT、CONFIG、ASSETS、DATA、SERVER_ROOT | S:部署目录与仓库目录必须区分
 Pos3.ts[KG5T]: F:带维度的坐标类型：从 IntPos/FloatPos 转换、由方向角推远点、与矩阵互转 | R:code:core/src/common/Area3.ts | A:fromPos、directionToPosArr | S:必须保留 dimid，跨维度选区全靠它分流；丢维度会让选区落到主世界
 Semver.ts[LG4T]: F:点分版本比较 cmpVersion/atLeast，缺省段按 0 计，用于启动时校验原生 mod 版本 | R:code:core/src/holo/HoloCompat.ts | A:cmpVersion、atLeast | S:只比数字段且 "26.51"=="26.51.0"；预发布标记被忽略，不能用于严格排序
-Structure.ts[DD7S]: F:结构数据模型：Complex/Data 持久化形状、结构类型枚举、Structure 类与 NBT 类型别名 | R:code:core/src/io/StructureNBT.ts | A:Data、Structure | S:pid 槽位历史是数字现在是字符串，读取必须兼容两种类型
+Structure.ts[DD7S]: F:结构数据模型：StructureFormat（sgpk|mcstructure）、Type 枚举、Complex/Data 持久化形状与 Structure 类（含可选 format） | R:code:core/src/io/StructureNBT.ts | A:StructureFormat、Type、Data、Structure | S:pid 槽位须兼容数字与字符串；format 缺省时兼容旧 mcstructure 元数据
 ViewFace.ts[KG5T]: F:由视角 pitch/facing 推断点击面 id，供调整魔杖沿法线移动预览 | R:code:core/src/structure/PreviewOperation.ts | A:faceFromView | S:面 id 沿用 Bedrock 约定且须与 FACE_DELTA 对齐；pitch 阈值 45° 是行为契约
 BuildStamp.ts[RV7T]: F:读取构建产物里的 build-stamp.json（版本、构建时间、git sha）并给出一行摘要 | R:code:common/Paths.ts,code:scripts/build.mjs | A:stamp()、describe() | S:缺失或损坏时返回"无构建戳"而不是抛错，不得阻断启动
 Dimension.ts[PD7T]: F:维度取值：从坐标对象的 dimid 取（Player 没有该字段），回退选区维度，把 -1 视为未知 | R:code:structure/PreviewScene.ts | A:dimensionOf、isValidDimension | S:`?? 0` 会把地狱/末地当成主世界且不报错，表现为还原一格都读不到
@@ -129,15 +129,16 @@ PasteSync.ts[IR7S]: F:粘贴后客户端重画：优先从 Players.dataMap 枚�
 NearBlocks.ts[IR7L]: F:可穿视觉适配：进入=清假方块+物品显示方块模式（锚点在格子中心、可缩放、只对本人可见），离开=itemDisplayDestroy 由调用方还原 | R:code:holo/HoloCompat.ts,code:structure/PreviewScene.ts | A:available、reason、blockModeAvailable、enter(scale,blockOffset)、leave、clearAll、stats | S:offY 是模型单位，不要拿它当"半格"；直接用 (x+0.5,y+0.5,z+0.5)
 
 ===E:/code/LL3/Plugins/CALL/core/src/io/===
-ExportOperation.ts[AD5S]: F:导出命令的交互编排：进度条、结构查找、按配置调用 CLI 或内部导出 | R:code:core/src/io/ExportService.ts | A:oldStart 与新入口 | S:旧入口标了 deprecated 但仍被引用，改签名须同时清理调用点
+ExportOperation.ts[AD5S]: F:导出编排：纯 TS 支持导出 sgpk 及 sgpk→mcstructure 双向互转，mcstructure→mcstructure 沿用 CLI | R:code:core/src/io/SgpkCodec.ts,code:core/src/io/NbtCodec.ts | A:start、oldStart | S:源为 sgpk 或目标为 sgpk 时走纯 JS 路径不依赖外部 CLI
 ExportService.ts[DD7M]: F:把区域写成结构：按 xuid 查私有结构、公开结构查找、NBT 组装与落盘 | R:code:core/src/io/StructureNBT.ts,code:core/src/common/Structure.ts | A:checkStructure | S:结构名与 xuid 作用域绑定，跨玩家取结构必须走公开列表
-ImportOperation.ts[AD5M]: F:导入命令编排：进度条、路径解析、按 chunk 调 CLI 或内部导入 | R:code:core/src/io/ImportService.ts | A:oldStart | S:大结构曾因字节序判断失败而解析不了，导入链必须共用同一 NBT 转码
+ImportOperation.ts[AD5M]: F:导入编排：魔数检测 .sgpk 原生校验 CRC 并直入玩家目录，.mcstructure 沿用既有导入链 | R:code:core/src/io/SgpkCodec.ts,code:core/src/structure/StructureStore.ts | A:start、onSuccess | S:.sgpk 导入前须先 openSgpk 全量校验 CRC32，防止写入损坏文件
 ImportService.ts[DD7M]: F:结构导入与粘贴：xuid/名称解析、占用区域规划、NBT 校验与写入世界 | R:code:core/src/io/ImportOperation.ts,code:core/src/structure/StructureService.ts | A:findXuidByName | S:本平台 setStructure 会崩服，粘贴走分段填充而非结构原语
-NbtCodec.ts[PD9L]: F:.mcstructure 解析与 SNBT 自写序列化（snbtWrite），并重映射旋转期的方向性状态 | R:code:structure/StateRemap.ts,code:structure/SurfaceExtract.ts | A:parseStructureLayout、toLseTag、snbtOf、snbtWrite、transformLayout | S:不能依赖 toLseTag().toSNBT()：含复合标签列表（旗帜 Patterns）时返回空串；SNBT 键不加引号
+NbtCodec.ts[PD9L]: F:结构字节编解码：.mcstructure 大小端解析、SNBT 自写序列化、液体层提取、encodeMcstructureFromLayout、旋转重映射，并在 parseStructureLayout 开头自动分派 SGPK | R:code:core/src/io/SgpkCodec.ts,code:structure/StateRemap.ts | A:parseStructureLayout、encodeCompoundTag、decodeCompoundTag、encodeMcstructureFromLayout、transformLayout | S:不能依赖 toLseTag().toSNBT()；parseStructureLayout 魔数分派使所有读路径自动双兼容
 StructureNBT.ts[PD6T]: F:.mcstructure 的 NbtCompound 构造器：format_version、size、block_indices、palette、实体与原点 | R:code:core/src/io/NbtCodec.ts | A:构造函数字段 | S:字段名与嵌套层级照规范，缺少 structure 一层就解析不出方块数据
 StructureOrder.ts[PD8T]: F:Bedrock 结构文件线性索引与坐标互转（ZYX 序，Z 变化最快） | R:code:core/src/io/StructureNBT.ts | A:cellIndex/cellCoords | S:索引公式是文件格式规范而非约定；用 Y 最快会把每个结构转置
 Utils.ts[RD6T]: F:结构转换助手 CALL-CLI.exe 的绝对路径导出 | R:code:assets/bin/CALL-CLI.exe,code:core/src/common/Config.ts | A:CLI_EXE_PATH | S:BIN_PATH 自 3.0 起已是绝对路径，别再拼 process.cwd()，否则换工作目录即失踪
 ZipStore.ts[PD7S]: F:仅 STORE 的极简 ZIP 写出器与目录收集，用来生成可直接双击的 .mcaddon/.mcpack | R:code:core/src/common/Paths.ts | A:createStoreZip、collectEntries | S:不压缩也不分卷，条目顺序即写入顺序；CRC32 必须与实际字节一致
+SgpkCodec.ts[PD9L]: F:纯 TS 实现 StructGenPack (SGPK) v1.1 完整编解码（MIT 授权）：7 种区块模式/整条/去重/分包/CRC32/附加层/方块实体，及 StructureLayout 拼片与切窗桥接 | R:code:core/src/io/NbtCodec.ts,code:core/src/io/StructureOrder.ts | A:isSgpk、encodeSgpk、openSgpk、readSgpkSummary、encodeSgpkFromLayout、parseSgpkLayout、mergeSliceLayouts、sliceLayout | S:零第三方依赖（仅 node:zlib）；0 号调色板固定为空气且空格写 -1；与官方 conformance 哈希严格一致
 
 ===E:/code/LL3/Plugins/CALL/core/src/lib/three-math/===
 Box2.ts[LG3S]: F:three.js Box2 的 TS 拷贝：二维 AABB 的 min/max、并集与相交判定 | R:code:core/src/lib/three-math/Vector2.ts | A:min/max、union/intersect | S:属于 vendored 上游 three.js 拷贝，升级须整组替换；局部手改会在下次同步时丢失
@@ -176,17 +177,17 @@ Clipboard.ts[DD6S]: F:剪贴板几何：从多切片结构名解析各切片真�
 FillOperation.ts[ED6T]: F:/ca fill 命令编排：按真实执行结果决定提示文案（全成功/部分失败/整体失败） | R:code:core/src/structure/FillService.ts | A:report | S:必须按 outcome 报，全部失败时也印成功文案是已修过的缺陷
 FillService.ts[DD9M]: F:填充/清除/替换执行器：分块、逐块发命令、失败分类与结果合并，支持半砖高度 | R:code:core/src/game/Cmd.ts,code:core/src/game/SafeArgs.ts | A:FillOutcome、fillCommand | S:未加载区块与尺寸越界必须分开归类，否则把加载问题报成参数错误
 GhostLedger.ts[PD8T]: F:幽灵账本：applied/stale/everApplied 三张表与四条规则（记账、清除、欠账、拆卸集合） | R:code:structure/PreviewScene.ts | A:markSet、markCleared、markOwed、takeOwed、teardownCells、resetLedger | S:清除只删 applied，everApplied 必须保留——"包已提交"不等于"客户端已看到"，删了就是无法清理的幽灵
-NBTService.ts[CS9L]: F:NBT 存取：路径解析（filePath 经 StructureStore 索引）、原子读字节、异步逐批落块与进度提示；切片缺失时打印 saveid 与解析路径再抛翻译键 | R:code:structure/StructureStore.ts,code:structure/StructureService.ts | A:filePath、exists、readBytes、loadAsync、save、del | S:filePath 依赖启动时回填的 id→文件夹索引，索引缺失会退回 data/nbt 根并报 missingFile
+NBTService.ts[CS9L]: F:结构存取：双格式路径解析（保留含下划线非切片名、优先已注册格式）、captureBytes/writeSgpk/loadLayoutAsync/fileSize/formatOf 与缺失路径日志 | R:code:structure/StructureStore.ts,code:structure/StructureService.ts | A:filePath、formatOf、fileSize、captureBytes、writeSgpk、loadAsync、loadLayoutAsync、del | S:非切片 id 不得按首个下划线截断（如 calltest_persist）；切片缺失须打完整路径
 PreviewHud.ts[DU6S]: F:预览 HUD 纯函数：倒计时文案与样式、手势判定、自动显示阈值 | R:code:core/src/structure/PreviewOperation.ts | A:gestureOf、countdownMode | S:刻意不引用引擎全局以便单测；改手势表须同步实机分支
 PreviewHudLock.ts[DU5T]: F:动作条占用锁：预览倒计时期间占位，选区提示让出，避免每秒互相覆盖 | R:code:core/src/structure/AreaDisplayerService.ts | A:hold/release | S:锁短时且须成对释放，泄漏会让选区提示长期不显示
 PreviewOperation.ts[AU7L]: F:预览操作：构建/旋转/移动/粘贴前等待清理，取消与命令入口的护栏 | R:code:core/src/structure/PreviewScene.ts | A:start、cancel、cancelFor、rotate、move | S:先停喂再等排空；等待时长走 dbg
 PreviewPlan.ts[DU8M]: F:纯规划：格子到世界坐标的映射与差量，并按真实角度重算带状态方块的 id 与 SNBT | R:code:structure/StateRemap.ts,code:structure/SurfaceExtract.ts | A:planCells、diffPlacement | S:提取恒 0°，状态重映射必须在这里做；每个 palette 条目每角度只算一次
 PreviewScene.ts[AU9L]: F:预览场景：三模式构建、计划即记账、取消先停喂再等排空；靠近可穿自管理，调试计数用 [DBG] | R:code:core/src/holo/NearBlocks.ts,code:core/src/structure/NearWindow.ts | A:build、enqueue、pump、syncNear、releaseCubes、detachScene | S:NEAR_Y_BASELINE=-0.09 为实测基准；releaseCubes 必须早于差分
 Rotate.ts[KD8M]: F:旋转与镜像数学：偏移变换、枢轴平移与旋转后的目标脚印 | R:code:core/src/structure/Clipboard.ts | A:rotateOffset、rotatedUnion | S:锚点固定在目标盒最小角，旋转只转盒内图案，不翻到反侧
-StructureOperation.ts[CG8L]: F:结构操作：复制/粘贴/保存/撤销/重做，撤销重做按快照记录维度回放并在跨维度时提示 | R:code:structure/StructureService.ts,code:common/Dimension.ts | A:copy、paste、pasteTransformed、undo、redo、warnOtherDimension | S:撤销必须用快照的 area.start（含 dimid），不能取玩家当前位置
-StructurePlacement.ts[IR9L]: F:逐格放置：调色板转 SNBT 写入、方块实体二次应用、容器先清空、越界与不可写校验、批量让出 | R:code:structure/ContainerClear.ts,code:holo/PasteSync.ts | A:placeLayoutAsync、placeBytesAsync、placeNbtAsync | S:容器必须先清空再覆盖（NBT 清空会触发掉落）；写入后必须回读验证
-StructureService.ts[CS9L]: F:结构主流程：save/load/paste/delete、切片遍历与进度、启动迁移与索引回填、容器清理 | R:code:structure/NBTService.ts,code:structure/StructureStore.ts | A:traversal、load、paste、save、migrateStore | S:粘贴按剪贴板切片 id 逐个 load；migrateStore 必须为已进文件夹的结构回填索引，否则重启后加载全失败
-StructureStore.ts[CS9L]: F:结构仓库布局：data/nbt 下 玩家/存档、玩家/copy|undo|redo、public 的目录规范，id→文件夹与切片尺寸的内存索引，空目录清理、磁盘扫描 | R:code:structure/NBTService.ts | A:prepare、register、dirOf、slicesOf、scanFiles、pruneEmptyFolders、scanPublic | S:索引只在 prepare/scanPublic/migrateStore 回填时写入；scanFiles 跳过 _legacy/_orphan
+StructureOperation.ts[CG8L]: F:结构操作：save 支持默认 sgpk 与 mcstructure 格式及体积回执、load 双格式兼容、publicCheck/list 显示格式标注、复制/粘贴/撤销/重做 | R:code:structure/StructureService.ts,code:common/Dimension.ts | A:save、load、publicCheck、list、copy、paste、undo、redo | S:撤销必须用快照的 area.start（含 dimid）；未指定格式时按 defaultSaveFormat（默认 sgpk）
+StructurePlacement.ts[IR9L]: F:逐格放置：调色板转 NBT 写入（version=0 时探测运行期默认方块版本保状态）、方块实体二次应用、越界与不可写校验、批量让出 | R:code:io/NbtCodec.ts,code:holo/PasteSync.ts | A:placeLayoutAsync、placeBytesAsync、placeNbtAsync | S:SGPK 不存基岩内部 version，须用运行期探测版本避免状态被降级重置；写入后必须回读验证
+StructureService.ts[CS9L]: F:结构主流程：save 支持单文件 sgpk 拼片写入与 mcstructure 切片写入，load 对大 sgpk 按 64×64 租约切窗放置，delete/migrateStore/publicSizeOf 全双格式兼容 | R:code:structure/NBTService.ts,code:structure/StructureStore.ts,code:io/SgpkCodec.ts | A:traversal、save、load、paste、delete、migrateStore、publicSizeOf | S:sgpk 单文件保存须先逐片采集再合并落盘；migrateStore 须同时回填 sgpk 与 mcstructure
+StructureStore.ts[CS9L]: F:结构仓库布局：支持 .sgpk 与 .mcstructure 的目录规范、id→文件夹/切片/格式内存索引、hasAnyStructure 防误删、scanFileEntries 与公开目录双格式扫描 | R:code:structure/NBTService.ts | A:prepare、register、formatOf、dirOf、slicesOf、scanFileEntries、groupSlices、pruneEmptyFolders、scanPublic | S:hasAnyStructure 必须同时识别 .sgpk 与 .mcstructure，否则空目录清理会误删 .sgpk 文件夹；.sgpk 保持完整文件名不拆 _x_z
 SurfaceExtract.ts[AU8L]: F:表面抽取：从切片取得预览方块，导出描述符与非引号状态串 SNBT | R:code:structure/StateRemap.ts | A:extractSurface、descriptorOf、blockSnbtOf | S:状态键白名单必须允许 ':'（箱子是 minecraft:cardinal_direction），否则该格退回批量通道、朝向永远默认
 TextureOperation.ts[EU3T]: F:/ca texture 子命令：把准星方块记入纹理选择器的 A/B 槽 | R:code:core/src/user/SettingsOperation.ts | A:start | S:只写 settings.texture 的 a/b 槽，方块名须先经 BlockType 规范化
 StateRemap.ts[PD8L]: F:方向状态重映射：按引擎实测表旋转/镜像 weirdo_direction、cardinal_direction（含字符串与命名空间）、facing_direction、torch、pillar、ground_sign、direction | R:code:core/src/io/NbtCodec.ts,code:structure/PreviewPlan.ts | A:remapStates、mappedKeysOf、MAPPED_KEYS | S:命名空间键先剥前缀再查表；direction 用楼梯族顺序；ground_sign_direction 是 +4/90°
@@ -235,10 +236,10 @@ Form.ts[CU7T]: F:所有玩家表单的基类：持有 settings 与玩家句柄�
 Menu.ts[EU8T]: F:主菜单：按 options 路径分发到选区、操作、保存、设置、形状等子表单 | R:code:core/src/view/MenuOperation.ts | A:子表单跳转表 | S:options 是逐层 shift 的索引栈，跳转表顺序改变会让菜单层级错位
 MenuOperation.ts[EU4T]: F:/ca menu 入口：把命令里的数字串解析成选项路径并打开主菜单 | R:code:core/src/view/Menu.ts | A:start | S:只解析数字，非数字片段被丢弃；缺 option 时按空路径进首页
 OperationForm.ts[EU8L]: F:建造操作表单：填充、替换、清除、复制、粘贴及参数（方块、半砖、是否含实体） | R:code:core/src/structure/BasicTranslOperation.ts | A:各操作分支 | S:参数最终由 Operation 层校验，表单层不得自写坐标取整逻辑
-SaveForm.ts[EU4T]: F:保存与另存为表单：先校验已有选区再提交保存 | R:code:core/src/structure/StructureOperation.ts | A:sendForm | S:无选区时直接提示、不进入命名页，避免存出空结构
+SaveForm.ts[EU4T]: F:保存表单：校验选区后展示名称输入、存储格式下拉（默认按 defaultSaveFormat 选中 SGPK）及 SGPK/MCSTRUCTURE 优缺点对比说明 | R:code:core/src/structure/StructureOperation.ts,code:core/src/common/Config.ts | A:sendForm | S:无选区直接提示不进表单；提交命令携带显式格式词 sgpk|mcstructure
 SettingForm.ts[EU7L]: F:玩家设置表单：热键绑定、显示模式、预览批量、撤销与保存开关 | R:code:core/src/user/SettingsOperation.ts | A:绑定增删分支 | S:写绑定要按 itemType 加 button 组合覆盖，追加会让同一组合出现多条
 ShapeForm.ts[EU5T]: F:形状包表单：列出已加载 shape 包并按索引选择放置 | R:code:core/src/plugin/ShapeService.ts | A:sendForm | S:包列表来自 PluginLoader.pluginsMap，未加载任何包时表单为空
-StructureForm.ts[EU6M]: F:结构管理表单：列出已存结构、分页选择、载入/删除/重命名与公开切换 | R:code:core/src/structure/StructureOperation.ts | A:quoteArg 与分页分支 | S:结构 id 可能含空格，拼命令前必须 quoteArg，否则命令被截成多个参数
+StructureForm.ts[EU6M]: F:结构管理表单：公开/私有列表显示格式徽标（[SGPK]/[MC]），详情页展示 id/格式/体积，支持载入/删除/公开切换 | R:code:core/src/structure/StructureOperation.ts,code:core/src/structure/NBTService.ts | A:quoteArg、sendForm、loadOpertionForm、publicForm、myForm | S:结构 id 可能含空格，拼命令前必须 quoteArg
 TutorailForm.ts[EU4T]: F:新手引导表单：读 config/help.json 逐级展示帮助条目 | R:code:core/src/user/HelpOperation.ts | A:构造函数读取 obj | S:帮助正文来自 config 下副本，文件缺失时引导为空且不报错
 
 ===E:/code/LL3/Plugins/CALL/core/test/===
@@ -270,7 +271,7 @@ question.md[DG3L]: F:常见问题：菜单/工具获取、选区、导入导出�
 update.md[DG8L]: F:更新日志页：手动更新步骤与版本速览表 | R:code:CHANGELOG.md | A:如何更新与版本表 | S:版本表要随发版追加
 
 ===E:/code/LL3/Plugins/CALL/docs/user/===
-config.md[DG9L]: F:配置参考：分组说明 + 每键含义（约 247 行、只认 call:*、升级自动重排版并备份） | R:code:assets/configs.default.jsonc | A:基础/结构/预览各表 | S:新增键必须同时进 check.jsonc 与模板；行数说明要随模板更新
+config.md[DG9L]: F:配置参考：分组说明 + 每键含义（含 defaultSaveFormat 默认 sgpk、只认 call:*、升级自动重排版并备份） | R:code:assets/configs.default.jsonc | A:基础/结构/预览各表 | S:新增键必须同时进 check.jsonc 与模板，并让 check:docs 通过
 format.md[SG6T]: F:文档格式约定：指令参数记法 param:type 与参数类型表 | R:code:docs/user/function/area.md | A:参数类型表 | S:全站命令示例按此记法书写，另立一套会让示例与实现脱节
 install.md[DG2L]: F:安装说明：环境要求（含 HologramLib 及其下载/仓库链接与发布包名）、前置库章节、安装步骤与验证 | R:code:docs/user/introduction.md,code:README.md | A:环境要求/前置库/安装步骤/首次启动 | S:前置库章节必须给出对应平台线的发布包名与 lip 命令
 introduction.md[DG1L]: F:插件介绍：环境要求表（BDS/LL/LSE/HologramLib）、能力概览与 1.x 差异 | R:code:README.md | A:运行环境与功能列表 | S:前置库 HologramLib 必列；版本号随发版更新
@@ -281,10 +282,10 @@ known-limitations.md[SG9T]: F:已知限制总表：画/展示框、方块实体�
 ===E:/code/LL3/Plugins/CALL/docs/user/function/===
 area.md[SG6T]: F:选区使用说明：a/b 两点设置、清除与显示选区 | R:code:core/src/structure/AreaOperation.ts | A:设置选区a点 | S:不给坐标时取脚下方块，与实现里向下扫描非空气块的规则一致
 areaOperation.md[SG6T]: F:选区操作说明：填充（实心/空心/保留）、清除、复制粘贴与结构保存 | R:code:core/src/structure/FillService.ts | A:填充 fill | S:填充语义与原版不同（不限方块总数），按原版经验估耗时会低估
-console.md[SG6T]: F:后台命令说明：reload、权限查看等仅服务端控制台可用的指令 | R:code:docs/user/function/other.md | A:重启插件 reload | S:这些指令只有控制台可用，玩家身份输入无效
+console.md[SG6T]: F:后台命令说明：reload、白名单、export（支持 sgpk/mcstructure 双向导出互转）与 import（支持 .sgpk 与 .mcstructure） | R:code:docs/user/function/other.md | A:export、import、reload | S:仅服务端控制台可用，玩家身份输入无效
 hotkey.md[SG6S]: F:快捷键机制：用特定名称物品点击方块触发绑定命令序列，含绑定语法与变量 | R:code:core/src/user/ToolOperation.ts | A:绑定指令 | S:变量 ${pos} 与 ${posf} 语义不同，posf 落在点击面平面上
 menu.md[SG5T]: F:菜单说明：/call 打开图形菜单及其与指令的对应关系 | R:code:core/src/view/Menu.ts | A:菜单 | S:菜单只是指令的图形壳，菜单项缺失不等于功能不可用
-other.md[SG5T]: F:其他操作：启用或关闭 CALL、查看版本等零散指令 | R:code:core/src/user/EnableOperation.ts | A:启用和关闭 on-off | S:开关只影响执行者自己，不影响其他玩家
+other.md[SG5T]: F:其他操作：save（支持 sgpk/mcstructure 格式及优缺点表）、load（双格式兼容）、copy/paste/undo/redo 与开关指令 | R:code:core/src/structure/StructureOperation.ts | A:save、load、list、delete | S:默认格式为 sgpk，文档须与 SaveForm 和命令重载一致
 setting.md[SG6T]: F:设置命令说明：查询与修改个人设置项及其取值 | R:code:core/src/user/SettingsOperation.ts | A:可修改的设置项 | S:enable、displayPos、area 属受保护键，可改项列表刻意不含它们
 shape.md[SG6T]: F:形状命令说明：/call shape list 与按 json 参数生成形状，参数由包作者定义 | R:code:docs/dev/shape.md | A:查询形状 与 生成形状 | S:参数是各包自定义 JSON，文档无法穷举；普通玩家应走菜单而非记参数
 
