@@ -1271,23 +1271,38 @@ async function runSuite() {
         const FillService = require(path.join(M.root, "core", "src", "structure", "FillService.js")).default;
         const BlockType = require(path.join(M.root, "core", "src", "common", "BlockType.js")).default;
         let outcome = null;
-        FillService.soildFill(
-            cap,
-            cap.settings.area,
-            new BlockType("minecraft:air", ""),
-            new BlockType("", ""),
-            "",
-            (o) => { outcome = o; }
-        );
-
-        // Wait for the operation's OWN completion callback. Sniffing ticking areas is not
-        // valid: there is a gap between slices where no lease is held, which made this
-        // test declare "finished" while the fill was still running.
-        const finishBy = Date.now() + 240000;
-        while (outcome == null && Date.now() < finishBy) {
-            await sleep(1000);
+        let leasedClears = 0;
+        let unleasedClears = 0;
+        const readLoaded = Chunks.isLoaded;
+        const runNow = Cmd.runNow;
+        // Reproduce the readable-but-not-editable distinction regardless of view distance.
+        // Keep real lease acquisition and world writes; only force the read probe's answer.
+        Chunks.isLoaded = () => true;
+        Cmd.runNow = (cmd) => {
+            if (cmd.startsWith("/fill ") && cmd.endsWith(" minecraft:air")) {
+                if (hasCallArea()) leasedClears++;
+                else unleasedClears++;
+            }
+            return runNow(cmd);
+        };
+        try {
+            FillService.soildFill(
+                cap,
+                cap.settings.area,
+                new BlockType("minecraft:air", ""),
+                new BlockType("", ""),
+                "",
+                (o) => { outcome = o; }
+            );
+            const finishBy = Date.now() + 240000;
+            while (outcome == null && Date.now() < finishBy) await sleep(250);
+            assert(outcome != null, "soildFill never reported completion within 240s");
+        } finally {
+            Chunks.isLoaded = readLoaded;
+            Cmd.runNow = runNow;
         }
-        assert(outcome != null, "soildFill never reported completion within 240s");
+        assert(leasedClears > 0 && unleasedClears === 0,
+            "readable far slices must still hold a real lease for every clear: " + leasedClears + "/" + unleasedClears);
 
         // The chunks unload once CALL releases them, so re-load JUST for reading.
         const verifyLease = await Chunks.acquire(new M.Area3(
@@ -1305,6 +1320,34 @@ async function runSuite() {
         assert(!/call_[A-Za-z0-9_]+/.test(String(Cmd.runNow("/tickingarea list all-dimensions").out)),
             "ticking areas leaked after the operation");
                 return "96x8x96 (6x6 chunks) cleared, lease created and released, outcome=" + JSON.stringify(outcome);
+    });
+
+    await checkAsync("ca.clearSliceLeaseFailure", async () => {
+        const FillService = require(path.join(M.root, "core", "src", "structure", "FillService.js")).default;
+        const Chunks = require(path.join(M.root, "core", "src", "game", "Chunks.js"));
+        const p = spot(18);
+        const area = new M.Area3(new M.Pos3(p.x, p.y, p.z, DIM), new M.Pos3(p.x + 1, p.y + 8, p.z, DIM));
+        const cap = fakePlayer(sim);
+        const acquire = Chunks.acquire;
+        const isLoaded = Chunks.isLoaded;
+        let requested = 0, released = 0, ran = 0;
+        const outcomes = [];
+        Chunks.acquire = async () => {
+            if (++requested === 1) throw new Error("test: lease unavailable");
+            return { name: null, release() { released++; } };
+        };
+        Chunks.isLoaded = () => true;
+        try {
+            await FillService.ergod(cap, [[area, area]], 0, 1, () => { ran++; return "ok"; }, o => outcomes.push(o));
+        } finally {
+            Chunks.acquire = acquire;
+            Chunks.isLoaded = isLoaded;
+        }
+        assert(outcomes.length === 1, "completion must run once, got " + outcomes.length);
+        assert(!outcomes[0].ok && outcomes[0].failed === 2 && outcomes[0].notLoaded === 2 && outcomes[0].slabs === 4,
+            "missed slabs must be counted as failures: " + JSON.stringify(outcomes[0]));
+        assert(requested === 2 && released === 1 && ran === 2 && !cap.forbidCmd, "next slice and cleanup must still run");
+        return "failed slice counted once; next slice completed and command lock cleared";
     });
 
     // --- /ca clear really clears (regression: "invalid block or region: air") ---

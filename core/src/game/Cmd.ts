@@ -148,17 +148,19 @@ export function fillCommand(a: Pos3, b: Pos3, type: string, states: string, mode
     if (volumeOf(sx, sy, sz) > MAX_FILL_VOLUME) return null;
     if (clampY(a.y) !== a.y || clampY(b.y) !== b.y) return null;
 
-    let out = `/fill ${a.x} ${a.y} ${a.z} ${b.x} ${b.y} ${b.z} ${block}`;
-    if (mode) out += " " + mode;
+    let body = `fill ${a.x} ${a.y} ${a.z} ${b.x} ${b.y} ${b.z} ${block}`;
+    if (mode) body += " " + mode;
     // An empty replaceType is the "no second block" sentinel used by fill/clear, not a
     // filter - appending it would produce "... minecraft:stone minecraft:air", which the
     // parser rejects (the replace block only exists after a mode).
     if (replaceType != null && String(replaceType).trim() !== "") {
         const replace = blockArg(replaceType, replaceStates);
         if (replace == null) return null;
-        out += " " + replace;
+        body += " " + replace;
     }
-    return out;
+    const dim = dimensionId(a?.dimid);
+    if (dim === 0) return "/" + body;
+    return `/execute in ${DIM_NAMES[dim] ?? DIM_NAMES[0]} run ${body}`;
 }
 
 /** Build a /clone command. */

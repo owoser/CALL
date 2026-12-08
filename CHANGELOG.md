@@ -11,6 +11,10 @@ is no longer maintained upstream. The 3.0.0 line targets **LeviLamina 26.51.x** 
 See [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) for the platform behaviour these
 fixes are based on.
 
+## [4.2.2]
+
+- 修复大选区清除、填充和替换可能误判区块已就绪的问题：原版 `/fill` 执行期间为每个分片保留常加载区域租约，未能执行的分片计入失败，不再提前提示成功；下界、末地的填充按选区维度执行。
+
 ## [4.2.1]
 
 进一步压榨纯脚本/BDS 落块引擎吞吐：放开**有状态方块 3D 贪心 `/fill` 合批**、升级为 **64×64×64 宏块跨 Chunk 合并**（消除超大建筑滚动租约抖动）、启用 **`mc.setBlock(nbt)` 单次直写**与**按需轻量 `TargetHint` 探测**，显著加快带楼梯/原木/半砖建筑的粘贴与 `/ca undo` 撤销速度。

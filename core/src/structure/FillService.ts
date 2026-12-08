@@ -106,7 +106,14 @@ export default class FillService {
                 return true;
             },
             () => overCallback(outcome),
-            () => overCallback(outcome)
+            (x, z) => {
+                // A slice rejected by the chunk gate never entered the slab loop.
+                const area = areas[x][z];
+                const step = slabHeight(area.end.x - area.start.x + 1, area.end.z - area.start.z + 1);
+                for (let y = area.start.y; y <= area.end.y; y += step) mergeInto(outcome, "not-loaded");
+            },
+            undefined,
+            true
         );
     }
 
@@ -266,7 +273,7 @@ export default class FillService {
                     await sleep(800);
                     continue;
                 }
-                FillService.logOnce(cmd, "region still not loaded after " + attempts + " attempts");
+                FillService.logOnce(cmd, "region still not loaded after " + attempts + " attempts: " + res.out);
                 return "not-loaded";
             }
             FillService.logOnce(cmd, res.out);

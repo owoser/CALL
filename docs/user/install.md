@@ -100,7 +100,7 @@ LL3 要求插件目录名与 `manifest.json` 里的 `name` 完全一致，否则
 ~~~text
 [CALL] HologramLib 26.51.11 (ABI 1.37.0 / LSE 1.0.0 · 450 exports) — 状态✓ 批量✓ 方块实体✓ 粘贴同步✓ swing✓
 [CALL] [command] /call registered (alias: /ca)
-[CALL] 4.1.0 ready (root: <你的路径>/plugins/CALL)
+[CALL] 4.2.2 ready (root: <你的路径>/plugins/CALL)
 [CALL] config: <你的路径>/plugins/CALL/config/configs.jsonc
 [CALL] data  : <你的路径>/plugins/CALL/data
 [CALL] format: SGPK 1.1 (spec v1.2.0, MIT) — 默认保存: sgpk，兼容 .mcstructure

@@ -457,8 +457,6 @@ function clearHintContainersInBox(
     }
 }
 
-const FILL_DIM_NAMES = ["overworld", "nether", "the_end"] as const;
-
 type FillBoxOutcome = "ok" | "rejected" | "not-loaded" | "skipped";
 
 /** Execute one C++ /fill box (stateless, stateful, or air), dimension-aware. */
@@ -484,10 +482,7 @@ function tryFillBox(
         states
     );
     if (baseCmd == null) return "rejected";
-    const cmd = dimid === 0
-        ? baseCmd
-        : "/execute in " + (FILL_DIM_NAMES[dimid] ?? "overworld") + " run " + baseCmd.replace(/^\//, "");
-    const res = runNow(cmd);
+    const res = runNow(baseCmd);
     if (res.ok) return "ok";
     const cls = classifyCmdError(res.out, res.ok);
     if (cls === "noop") return "ok";

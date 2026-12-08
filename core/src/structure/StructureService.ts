@@ -165,7 +165,8 @@ export default class StructureService {
         /** Receives the number of slices that failed (0 = complete success). */
         overCallback: (failed: number) => void,
         failCallback: (x: number, z: number) => void,
-        waitTime: number = Number(Config.get(Config.GLOBAL, "traversalWaitTime", 0)) || 0
+        waitTime: number = Number(Config.get(Config.GLOBAL, "traversalWaitTime", 0)) || 0,
+        requireChunkLease = false
     ): Promise<void> {
         const mx = areas.length;
         const mz = mx > 0 ? areas[0].length : 0;
@@ -195,12 +196,14 @@ export default class StructureService {
             for (let x = 0; x < mx; x++) {
                 for (let z = 0; z < mz; z++) {
                     const slice = areas[x][z];
-                    // Skip /tickingarea add+remove when the slice is already loaded near the player!
-                    const alreadyLoaded = isLoaded(slice);
-                    const lease = alreadyLoaded ? null : await acquire(slice, "slice " + x + "," + z);
+                    // A successful getBlock read does not prove the BDS command layer can
+                    // edit this slice. Command-based fills must pin it even if readable.
+                    const alreadyLoaded = !requireChunkLease && isLoaded(slice);
+                    let lease: Awaited<ReturnType<typeof acquire>> | null = null;
                     let stepOk = false;
                     try {
-                        const loaded = alreadyLoaded ? true : await StructureService.loadChunk(caPlayer, slice);
+                        if (!alreadyLoaded) lease = await acquire(slice, "slice " + x + "," + z);
+                        const loaded = alreadyLoaded || await StructureService.loadChunk(caPlayer, slice);
                         if (loaded) {
                             try {
                                 stepOk = await successCallback(x, z);
@@ -209,6 +212,8 @@ export default class StructureService {
                                 stepOk = false;
                             }
                         }
+                    } catch (e) {
+                        logFailure("StructureService.sliceLease " + x + "," + z, e);
                     } finally {
                         if (lease != null) lease.release();
                     }
